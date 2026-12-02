@@ -4,7 +4,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import suspiciouspersonmap.common.constant.ReportProcessingStageEnum;
+import suspiciouspersonmap.common.constant.ReportErrorEnum;
 import suspiciouspersonmap.entity.ReportEntity;
 import suspiciouspersonmap.exception.GeocodingException;
 import suspiciouspersonmap.exception.ReportException;
@@ -224,7 +224,7 @@ class ReportServiceTest {
                 () -> reportService.registerReport("line-user-id", VALID_REPORT_MESSAGE, 1792897200000L)
             );
 
-            assertThat(exception.getStage()).isEqualTo(ReportProcessingStageEnum.GEOCODING);
+            assertThat(exception.getStage()).isEqualTo(ReportErrorEnum.Stage.GEOCODING);
             assertThat(exception.getItem()).isEqualTo("address");
             assertThat(exception.getDetail()).isEqualTo("福岡県福岡市中央1丁目1-1");
             assertThat(exception).hasCause(geocodingException);

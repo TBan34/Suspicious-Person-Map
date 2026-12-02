@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import suspiciouspersonmap.common.constant.CommonConst;
 import suspiciouspersonmap.common.constant.ReportErrorEnum;
-import suspiciouspersonmap.common.constant.ReportProcessingStageEnum;
 import suspiciouspersonmap.entity.ReportEntity;
 import suspiciouspersonmap.exception.GeocodingException;
 import suspiciouspersonmap.exception.ReportException;
@@ -224,7 +223,7 @@ public class ReportService {
 
         log.error("不審者情報のDB保存に失敗しました。stage={}, item={}, exceptionType={}, "
                 + "rootCauseType={}, sqlState={}, constraint={}",
-            ReportProcessingStageEnum.DATABASE_SAVE.getLogValue(),
+            ReportErrorEnum.Stage.DATABASE_SAVE.getLogValue(),
             findDatabaseErrorItem(cause),
             exceptionType,
             findRootCauseType(cause),

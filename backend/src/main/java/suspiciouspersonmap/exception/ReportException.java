@@ -1,7 +1,6 @@
 package suspiciouspersonmap.exception;
 
 import suspiciouspersonmap.common.constant.ReportErrorEnum;
-import suspiciouspersonmap.common.constant.ReportProcessingStageEnum;
 
 /**
  * 不審者情報の処理中に発生した例外と、ログ出力に必要な処理情報を保持する例外。
@@ -47,7 +46,7 @@ public class ReportException extends RuntimeException {
      *
      * @return 例外が発生した処理段階
      */
-    public ReportProcessingStageEnum getStage() {
+    public ReportErrorEnum.Stage getStage() {
         return errorType.getStage();
     }
 

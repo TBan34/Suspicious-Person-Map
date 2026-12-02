@@ -60,7 +60,7 @@ LINE から受信した不審者情報を住所解析・Geocoding して保存�
 - 変数、引数、関数・メソッドは `lowerCamelCase` とする。
 - フラグを表す変数・フィールド・引数は、名前の末尾に `Flg` を付ける（例: `validationRequiredFlg`）。
 - クラス、インターフェース、React コンポーネントは `UpperCamelCase` とする。
-- Java の列挙型（enum）は、型名の末尾に `Enum` を付ける（例: `ReportErrorEnum`）。
+- Java の列挙型（enum）は、型名の末尾に `Enum` を付ける（例: `ReportErrorEnum`）。ただし、内部の列挙型は、外側の型から文脈が明確な場合に `Enum` を省略できる（例: `ReportErrorEnum.Stage`）。
 - 定数をまとめるクラスは、クラス名の末尾に `Const` を付ける（例: `CommonConst`）。定数フィールドを持つだけの業務クラスやユーティリティクラスは対象にしない。
 - Java のパッケージ名は小文字とする。
 - CSS クラス名は既存実装に合わせて kebab-case とする。
