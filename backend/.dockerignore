@@ -1,0 +1,27 @@
+# Build artifacts
+target/
+
+# Local configuration and secrets
+config/
+.env
+.env.*
+**/application-local-secrets.properties
+
+# Local database
+.local-data/
+
+# Logs
+logs/
+
+# IDE settings
+.idea/
+.vscode/
+.settings/
+.classpath
+.project
+
+# Git
+.git/
+
+# OS files
+.DS_Store
