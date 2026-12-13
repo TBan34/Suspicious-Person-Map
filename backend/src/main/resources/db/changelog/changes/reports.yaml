@@ -1,0 +1,81 @@
+databaseChangeLog:
+  - changeSet:
+      id: 01-create-reports
+      author: spm
+      comment: 不審者情報テーブルの作成
+      changes:
+        - createTable:
+            tableName: reports
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_reports
+                    nullable: false
+
+              - column:
+                  name: user_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: tag1
+                  type: VARCHAR(10)
+
+              - column:
+                  name: tag2
+                  type: VARCHAR(10)
+
+              - column:
+                  name: tag3
+                  type: VARCHAR(10)
+
+              - column:
+                  name: occur_datetime
+                  type: TIMESTAMP
+
+              - column:
+                  name: prefecture
+                  type: VARCHAR(4)
+
+              - column:
+                  name: municipality
+                  type: VARCHAR(7)
+
+              - column:
+                  name: town_area
+                  type: VARCHAR(100)
+
+              - column:
+                  name: block_and_house_number
+                  type: VARCHAR(255)
+
+              - column:
+                  name: latitude
+                  type: DOUBLE PRECISION
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: longitude
+                  type: DOUBLE PRECISION
+                  constraints:
+                    nullable: false
+
+              - column:
+                  name: description
+                  type: TEXT
+
+              - column:
+                  name: create_datetime
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+
+      rollback:
+        - dropTable:
+            tableName: reports
