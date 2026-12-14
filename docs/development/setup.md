@@ -126,7 +126,7 @@ cd backend
 SPRING_PROFILES_ACTIVE=local-postgres ./mvnw spring-boot:run
 ```
 
-`prod` Profile は未使用の本番用設定として存在する。本番の接続先と運用基盤は未決定であるため、ローカル開発では使用しない。
+`prod` Profile は本番RDS向けの設定であり、ローカル開発では使用しない。Liquibase変更履歴と実行設定の現状は [`database.md`](database.md#現在のスキーマ管理) を参照する。
 
 この手順で起動すると、標準出力に加えて `backend/logs/` にレベル別のログファイルが作成される。保存先の変更、圧縮・保持設定、確認方法は [`../operations/logging.md`](../operations/logging.md) を参照する。
 

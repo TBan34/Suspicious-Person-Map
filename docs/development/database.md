@@ -17,7 +17,7 @@ READMEには初回起動に必要な最短手順だけを記載し、データ�
 | `local-h2` | ファイル型H2 | 日常的なLINE送信から画面反映までの確認 | 不要 |
 | `local-postgres` | ローカルPostgreSQL 15 | PostgreSQLとの互換性確認 | 必要 |
 | `test` | インメモリH2 | Mavenによる自動テスト | 不要 |
-| `prod` | 未決定 | 未使用の本番用設定 | ― |
+| `prod` | Amazon RDS for PostgreSQL | 本番用設定 | ― |
 
 通常は `local-h2` を使用する。Entity、Repository、カラム、制約、SQLなどデータベースに関係する実装を変更した場合と、リリース前の結合確認では `local-postgres` も使用する。H2のPostgreSQL互換モードは完全互換ではないため、PostgreSQL固有の動作はH2だけで保証しない。
 
@@ -145,9 +145,9 @@ cd backend
 
 ## prod
 
-`prod` Profileは本番用の設定ファイルとして存在するが、現時点では本番環境へ接続していない。接続先のデータベース、クラウド事業者、ネットワーク構成、運用方法はいずれも未決定である。
+本番データベースはAmazon RDS for PostgreSQLを対象とし、その初期スキーマを作成するLiquibaseの変更履歴を用意している。変更履歴の構成とアプリケーション側の対応状況は、[現在のスキーマ管理](#現在のスキーマ管理)を参照する。
 
-接続情報と外部APIの認証情報を環境変数から受け取り、データベースは `spring.jpa.hibernate.ddl-auto=validate` で既存スキーマとの一致を確認する設定である。ログのファイル保存は [`../operations/logging.md`](../operations/logging.md) の共通設定に従う。採用するサービスや構成は、明示的に決定するまで本書の前提にしない。
+接続情報は `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、外部APIの認証情報は既存の環境変数から受け取る。データベースは `spring.jpa.hibernate.ddl-auto=validate` で既存スキーマとの一致を確認する設定である。ログのファイル保存は [`../operations/logging.md`](../operations/logging.md) の共通設定に従う。
 
 ## 現在のスキーマ管理
 
@@ -158,7 +158,20 @@ cd backend
 | `test` | `create-drop` | テスト開始時に作成し、終了時に破棄する |
 | `prod` | `validate` | Entityと既存スキーマの一致だけを確認する |
 
-現在はFlywayやLiquibaseを導入していない。本番公開前には、再現可能な本番スキーマ作成・更新手段を導入する必要がある。
+### 本番RDS用のLiquibase変更履歴
+
+本番RDSのスキーマ管理用に、次のLiquibase変更履歴を作成済みである。パスはリポジトリルートからの相対パスを示す。
+
+| ファイル | 役割 |
+| --- | --- |
+| [`backend/src/main/resources/db/changelog/master.yaml`](../../backend/src/main/resources/db/changelog/master.yaml) | 変更履歴の入口。`changes/reports.yaml` を相対パスで読み込む |
+| [`backend/src/main/resources/db/changelog/changes/reports.yaml`](../../backend/src/main/resources/db/changelog/changes/reports.yaml) | `reports` テーブルを作成する初期変更セット（`id: 01-create-reports`、`author: spm`） |
+
+初期変更セットでは、`ReportEntity` に対応するカラム、型、文字数上限、主キー、NOT NULL制約、自動採番を定義している。rollbackは `reports` テーブルの削除であり、実行すると保存済みの報告データも削除される。
+
+現在の `backend/pom.xml` にはLiquibaseの依存関係や実行用プラグインがなく、`application-prod.properties` にも変更履歴の読み込み設定はない。このため、変更履歴の配置だけではアプリケーション起動時に自動適用されない。Hibernateの `validate` は既存スキーマの検証のみを行い、テーブルの作成・更新は行わない。
+
+RDSへの適用手順・実行結果は、現時点では本リポジトリに記録されていない。ローカルと自動テストのスキーマ管理は、上表のHibernate設定を継続して使用する。
 
 ## 検証の目安
 

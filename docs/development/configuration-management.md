@@ -24,7 +24,7 @@ Spring Boot と Vite の設定を変更するときに、秘密情報の誤コ�
 | `backend/src/main/resources/application-local-postgres.properties` | ローカル PostgreSQL 互換性確認用 | 対象 | 実値は記載せず、共通シークレットまたは環境変数を参照する |
 | `backend/config/application-local-secrets.properties` | ローカル Profile 共通の実値 | 対象外 | DB 認証情報、Google API キー、LINE チャネルシークレット・アクセストークンを記載する |
 | `backend/.local-data/` | ファイル型 H2 のDBファイル | 対象外 | ローカル検証で登録したデータを保持する |
-| `backend/src/main/resources/application-prod.properties` | 未使用の本番用設定 | 対象 | 実値は記載せず、デプロイ環境の環境変数を参照する |
+| `backend/src/main/resources/application-prod.properties` | 本番RDS向けの設定 | 対象 | 実値は記載せず、デプロイ環境の環境変数を参照する |
 | `backend/src/test/resources/application-test.properties` | 自動テスト用 | 対象 | 明らかなテスト用ダミー値だけを記載する |
 | `backend/src/main/resources/logback-spring.xml` | Spring Boot起動時に読み込む、標準出力とレベル別ファイル出力の設定 | 対象 | 認証情報を含まない |
 | `backend/logs/` | 現行ログとgzip圧縮済み過去ログの既定の保存先 | 対象外 | 出力禁止情報はセキュリティ方針に従う |
@@ -42,7 +42,7 @@ Profile間で共有するproperties設定がないため、無印の `applicatio
 | `local-h2` | ファイル型 H2 | 通常のローカル動作確認 |
 | `local-postgres` | PostgreSQL | PostgreSQL 互換性のローカル確認 |
 | `test` | インメモリ H2 | Maven 自動テスト |
-| `prod` | 未決定 | 未使用の本番用設定 |
+| `prod` | Amazon RDS for PostgreSQL | 本番用設定 |
 
 `WebConfig` は `app.cors.allowed-origins` を参照する。自動テストは `test` Profile を有効化し、ローカルや本番の認証情報に依存しない。Profile 未指定時の暗黙的な接続先は設けず、用途に対応するProfileを明示する。
 
