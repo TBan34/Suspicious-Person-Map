@@ -12,7 +12,7 @@ const DEFAULT_ZOOM = 13;
 
 // 赤色のピンアイコンのURL（Google Mapsのデフォルト赤ピン）
 const RED_MARKER_ICON = {
-  url: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png',
+  url: 'https://maps.google.com/mapfiles/ms/icons/red-dot.png',
   scaledSize: { width: 32, height: 32 },
 };
 
