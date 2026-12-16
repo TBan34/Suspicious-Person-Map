@@ -4,7 +4,7 @@ import AddressList from './components/AddressList';
 import MapView from './components/MapView';
 import ReportDetail from './components/ReportDetail';
 import './App.css';
-import logo from "./assets/SuspiciousPersonMapLogo.png";
+import logo from './assets/SuspiciousPersonMapLogo.png';
 
 function App() {
   const [reports, setReports] = useState([]);
@@ -37,8 +37,9 @@ function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <img src={logo} alt="ロゴ" className="header-logo" />
-        <h1>福岡市不審者マップ</h1>
+        <h1>
+          <img src={logo} alt="福岡市不審者マップ" className="header-logo" />
+        </h1>
       </header>
 
       <main className="app-main">

@@ -17,7 +17,7 @@
 
 .app-header {
   background-color: #0d0d0d;
-  padding: 1.5rem 2rem;
+  padding: 0 2rem 0.25rem;
   border-bottom: 2px solid #2d2d2d;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   display: flex;
@@ -26,14 +26,17 @@
 }
 
 .app-header h1 {
-  font-size: 1.8rem;
-  font-weight: 600;
-  color: #ffffff;
-  letter-spacing: 0.5px;
+  line-height: 0;
 }
 
 .header-logo {
-  height: 40px;
+  display: block;
+  width: 360px;
+  max-width: 100%;
+  height: auto;
+  /* 上下の透明な余白を表示枠の外へ出し、ロゴ本体の大きさを保つ。 */
+  aspect-ratio: 9 / 2;
+  object-fit: cover;
 }
 
 .app-main {
@@ -76,7 +79,7 @@
 
 .app-footer {
   background-color: #0d0d0d;
-  padding: 1rem 2rem;
+  padding: 0.25rem 2rem;
   border-top: 2px solid #2d2d2d;
   text-align: center;
 }
