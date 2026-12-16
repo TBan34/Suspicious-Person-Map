@@ -25,81 +25,77 @@ function AddressList({ reports, onSelect, selectedReport }) {
     return Object.values(groups);
   }, [reports]);
 
-  if (!reports || reports.length === 0) {
-    return (
-      <div className="address-list">
-        <h2 className="address-list-title">情報一覧</h2>
-        <div className="address-list-empty">データがありません</div>
-      </div>
-    );
-  }
-
   return (
     <div className="address-list">
-      <h2 className="address-list-title">住所一覧</h2>
-      
-      <div className="address-list-content">
-        {groupedReports.map((group, index) => {
-          const isOpen = openIndex === index;
-          return (
-            <div key={index} className="address-group">
-              <button
-                type="button"
-                className={`address-group-header ${isOpen ? 'is-open' : ''}`}
-                onClick={() => setOpenIndex(isOpen ? null : index)}
-                aria-expanded={isOpen}
-                aria-controls={`address-group-body-${index}`}
-                id={`address-group-heading-${index}`}
-              >
-                <span>
-                  {group.prefecture}
-                  {group.municipality}({group.reports.length})
-                </span>
-                <span className="address-group-header-icon" aria-hidden>
-                  {isOpen ? '▼' : '▶'}
-                </span>
-              </button>
-              <div
-                id={`address-group-body-${index}`}
-                role="region"
-                aria-labelledby={`address-group-heading-${index}`}
-                className={`address-group-body ${isOpen ? 'is-open' : ''}`}
-              >
-                <div className="address-group-items">
-                  {group.reports.map((report) => {
-                    const address = [
-                      report.prefecture,
-                      report.municipality,
-                      report.townArea,
-                      report.blockAndHouseNumber,
-                    ]
-                      .filter(Boolean)
-                      .join(' ') || '住所未設定';
-                    const isSelected = selectedReport?.id === report.id;
+      <h2 className="address-list-title">情報一覧</h2>
 
-                    return (
-                      <div
-                        key={report.id}
-                        className={`address-item ${isSelected ? 'selected' : ''}`}
-                        onClick={() => onSelect(report)}
-                      >
-                        <div className="address-item-text">{address}</div>
-                        {report.description && (
-                          <div className="address-item-description">
-                            {report.description.length > 30
-                              ? `${report.description.substring(0, 30)}...`
-                              : report.description}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+      {groupedReports.length === 0 ? (
+        <div className="address-list-empty">データがありません</div>
+      ) : (
+        <div className="address-list-content">
+          {groupedReports.map((group, index) => {
+            const isOpen = openIndex === index;
+            return (
+              <div key={index} className="address-group">
+                <button
+                  type="button"
+                  className={`address-group-header ${isOpen ? 'is-open' : ''}`}
+                  onClick={() => setOpenIndex(isOpen ? null : index)}
+                  aria-expanded={isOpen}
+                  aria-controls={`address-group-body-${index}`}
+                  id={`address-group-heading-${index}`}
+                >
+                  <span>
+                    {group.prefecture}
+                    {group.municipality}({group.reports.length})
+                  </span>
+                  <span className="address-group-header-icon" aria-hidden>
+                    {isOpen ? '▼' : '▶'}
+                  </span>
+                </button>
+                <div
+                  id={`address-group-body-${index}`}
+                  role="region"
+                  aria-labelledby={`address-group-heading-${index}`}
+                  className={`address-group-body ${isOpen ? 'is-open' : ''}`}
+                >
+                  <div className="address-group-items">
+                    {group.reports.map((report) => {
+                      const address =
+                        [
+                          report.prefecture,
+                          report.municipality,
+                          report.townArea,
+                          report.blockAndHouseNumber,
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || '住所未設定';
+                      const isSelected = selectedReport?.id === report.id;
+
+                      return (
+                        <div
+                          key={report.id}
+                          className={`address-item ${isSelected ? 'selected' : ''}`}
+                          onClick={() => onSelect(report)}
+                        >
+                          <div className="address-item-text">{address}</div>
+                          {report.description && (
+                            <div className="address-item-description">
+                              {report.description.length > 30
+                                ? `${report.description.substring(0, 30)}...`
+                                : report.description}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

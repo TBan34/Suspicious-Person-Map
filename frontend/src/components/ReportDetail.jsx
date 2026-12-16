@@ -5,7 +5,7 @@ function ReportDetail({ report }) {
   if (!report) {
     return (
       <div className="report-detail">
-        <h2 className="report-detail-title">詳細情報</h2>
+        <h2 className="report-detail-title">詳細</h2>
         <div className="report-detail-empty">
           <p>ピンをクリックすることで、</p>
           <p>不審者情報の詳細を表示します</p>
@@ -46,7 +46,7 @@ function ReportDetail({ report }) {
 
   return (
     <div className="report-detail">
-      <h2 className="report-detail-title">詳細情報</h2>
+      <h2 className="report-detail-title">詳細</h2>
 
       <div className="report-detail-content">
         <div className="report-detail-section">
