@@ -3,6 +3,7 @@ package suspiciouspersonmap.service;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import suspiciouspersonmap.common.constant.ReportErrorEnum;
 import suspiciouspersonmap.entity.ReportEntity;
@@ -15,9 +16,14 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriUtils;
 
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,6 +31,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ReportServiceTest {
 
@@ -181,36 +189,32 @@ class ReportServiceTest {
     }
 
     /**
-     * Geocoding 失敗時に例外が処理情報を保持し、その情報と原因例外が一度だけ記録されることを確認する。
+     * 最初の検索が ZERO_RESULTS、再検索が REQUEST_DENIED の場合、再検索に使った住所とエラー内容をERRORに一度記録する。
+     * 診断文に含まれるURLを残し、文中とURL内のAPIキーを伏せることを確認する。
      */
     @Test
     void logsGeocodingStageAndAddressOnce() {
-        GeocodingException geocodingException = new GeocodingException(
-            "Geocoding失敗",
-            "福岡県福岡市中央1丁目1-1"
-        );
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.createServer(restTemplate);
+        // 末尾の「-1」を除いた2回目の検索でエラーを返し、記録する住所を区別する。
+        String originalAddress = "福岡県福岡市中央区天神1丁目1-1";
+        String shortenedAddress = "福岡県福岡市中央区天神1丁目1";
+        server.expect(queryParam("address", UriUtils.encodeQueryParam(originalAddress, StandardCharsets.UTF_8)))
+            .andRespond(withSuccess("""
+                {"status":"ZERO_RESULTS","results":[]}
+                """, MediaType.APPLICATION_JSON));
+
+        // 診断文とURLの両方にダミーのAPIキーを含める。
+        String apiKey = "test-geocoding-key";
+        String requestUrlPrefix = "https://maps.googleapis.com/maps/api/geocode/json?address=test&key=";
+        server.expect(queryParam("address", UriUtils.encodeQueryParam(shortenedAddress, StandardCharsets.UTF_8)))
+            .andRespond(withSuccess("""
+                {"status":"REQUEST_DENIED","error_message":"Access denied.\\n%s %s"}
+                """.formatted(apiKey, requestUrlPrefix + apiKey), MediaType.APPLICATION_JSON));
         GeocodeService geocodeService = new GeocodeService(
-                new RestTemplate(),
-                new ObjectMapper(),
-                new GeocodingAddressCandidateGenerator(new AddressNormalizer())) {
-            /**
-             * Geocoding 失敗を再現するため、指定された例外を送出する。
-             *
-             * @param prefecture 都道府県
-             * @param municipality 市区町村
-             * @param townArea 町域・丁目
-             * @param blockAndHouseNumber 番地・号の任意情報
-             * @return 正常終了しないため返却値なし
-             */
-            @Override
-            public GeoPoint getLatLng(
-                    String prefecture,
-                    String municipality,
-                    String townArea,
-                    String blockAndHouseNumber) {
-                throw geocodingException;
-            }
-        };
+            restTemplate, new ObjectMapper(), new GeocodingAddressCandidateGenerator(new AddressNormalizer())
+        );
+        ReflectionTestUtils.setField(geocodeService, "apiKey", apiKey);
         ReportService reportService = new ReportService(
             unusedReportRepository(),
             geocodeService,
@@ -224,19 +228,22 @@ class ReportServiceTest {
                 () -> reportService.registerReport("line-user-id", VALID_REPORT_MESSAGE, 1792897200000L)
             );
 
+            server.verify();
             assertThat(exception.getStage()).isEqualTo(ReportErrorEnum.Stage.GEOCODING);
             assertThat(exception.getItem()).isEqualTo("address");
-            assertThat(exception.getDetail()).isEqualTo("福岡県福岡市中央1丁目1-1");
-            assertThat(exception).hasCause(geocodingException);
+            assertThat(exception.getDetail()).isEqualTo(shortenedAddress);
+            assertThat(exception).hasCauseInstanceOf(GeocodingException.class);
 
             List<ILoggingEvent> errorEvents = errorEvents(appender);
             assertThat(errorEvents).hasSize(1);
             assertThat(errorEvents.get(0).getFormattedMessage())
                 .contains("stage=geocoding")
                 .contains("item=address")
-                .contains("value=福岡県福岡市中央1丁目1-1")
-                .doesNotContain("line-user-id");
-            assertThat(errorEvents.get(0).getThrowableProxy()).isNotNull();
+                .contains("value=" + shortenedAddress)
+                .doesNotContain(originalAddress, "line-user-id", apiKey);
+            assertThat(ThrowableProxyUtil.asString(errorEvents.get(0).getThrowableProxy()))
+                .contains("status=REQUEST_DENIED", "error_message=Access denied.", requestUrlPrefix)
+                .doesNotContain("line-user-id", apiKey, "Access denied.\n");
         } finally {
             detachListAppender(appender);
         }

@@ -8,16 +8,25 @@ import suspiciouspersonmap.exception.GeocodingException;
 import suspiciouspersonmap.model.GeoPoint;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriUtils;
 
 import java.net.URI;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.anything;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class GeocodeServiceTest {
 
@@ -28,37 +37,28 @@ class GeocodeServiceTest {
     private static final String BLOCK_AND_HOUSE_NUMBER = "1-1";
 
     /**
-     * Geocoding 成功時のDEBUGログにAPIキーおよび完全なリクエストURIが含まれないことを確認する。
+     * 1回目は ZERO_RESULTS、2回目は types に route を含む結果が1件返る。
+     * その都度住所を短縮し、3回目の検索で得た座標を返すことを確認する。
+     * 調査用ログを有効にしてもAPIキーと完全なリクエストURIが出力されないことを確認する。
      */
     @Test
-    void doesNotLogApiKeyOrRequestUri() {
-        RestTemplate restTemplate = new RestTemplate() {
-            /**
-             * 外部通信を行わず、完全一致した座標を含む固定レスポンスを返す。
-             *
-             * @param url Geocoding API のリクエストURI
-             * @param responseType レスポンスの変換先クラス
-             * @return 完全一致した座標を含むテスト用レスポンス
-             */
-            @Override
-            public <T> T getForObject(URI url, Class<T> responseType) {
-                String response = """
-                    {
-                      "status": "OK",
-                      "results": [
-                        {
-                          "types": ["street_address"],
-                          "geometry": {
-                            "location": {"lat": 33.5902, "lng": 130.4017}
-                          }
-                        }
-                      ]
-                    }
-                    """;
-                return responseType.cast(response);
-            }
-        };
+    void fallsBackToShorterAddressesWithoutLoggingApiKeyOrRequestUri() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.createServer(restTemplate);
+        String baseAddress = PREFECTURE + MUNICIPALITY + TOWN_AREA;
+        server.expect(addressIs(baseAddress + "1-1")).andRespond(withSuccess("""
+            {"status":"ZERO_RESULTS","results":[]}
+            """, MediaType.APPLICATION_JSON));
+        // route の除外漏れを検出するため、3回目の検索結果とは異なる座標を指定する。
+        server.expect(addressIs(baseAddress + "1")).andRespond(withSuccess("""
+            {"status":"OK","results":[{"types":["route"],"geometry":{"location":{"lat":33,"lng":130}}}]}
+            """, MediaType.APPLICATION_JSON));
+        server.expect(addressIs(baseAddress)).andRespond(withSuccess("""
+            {"status":"OK","results":[{"types":["street_address"],"geometry":{"location":{"lat":33.5902,"lng":130.4017}}}]}
+            """, MediaType.APPLICATION_JSON));
         GeocodeService geocodeService = createGeocodeService(restTemplate);
+
+        // 調査時にだけ出るログも含めて、認証情報の漏えいを検証する。
         Logger logger = (Logger) LoggerFactory.getLogger(GeocodeService.class);
         Level originalLevel = logger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -76,19 +76,48 @@ class GeocodeServiceTest {
 
             assertThat(point.getLatitude()).isEqualTo(33.5902);
             assertThat(point.getLongitude()).isEqualTo(130.4017);
-            List<String> messages = appender.list.stream()
-                .map(ILoggingEvent::getFormattedMessage)
-                .toList();
-            assertThat(messages).isNotEmpty();
-            assertThat(messages).allSatisfy(message -> assertThat(message)
-                .doesNotContain(API_KEY)
-                .doesNotContain("key=")
-                .doesNotContain("https://maps.googleapis.com/maps/api/geocode/json"));
+            server.verify();
+            assertThat(appender.list).allSatisfy(event -> assertThat(event.getFormattedMessage())
+                .doesNotContain(API_KEY, "key=", "https://maps.googleapis.com/maps/api/geocode/json"));
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(originalLevel);
             appender.stop();
         }
+    }
+
+    /**
+     * Geocoding API に渡す住所を、リクエストと同じUTF-8でエンコードして照合する。
+     *
+     * @param expectedAddress その試行で検索する住所
+     * @return 住所のクエリパラメーターを照合する条件
+     */
+    private RequestMatcher addressIs(String expectedAddress) {
+        return queryParam("address", UriUtils.encodeQueryParam(expectedAddress, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * API異常では次の住所候補を試さず、詳細のない応答でもステータスと使用した住所が例外に残る。
+     *
+     * @param status 検索を中止するAPIステータス
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"OVER_DAILY_LIMIT", "OVER_QUERY_LIMIT", "REQUEST_DENIED", "INVALID_REQUEST", "UNKNOWN_ERROR"})
+    void stopsAtApiError(String status) {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.createServer(restTemplate);
+        // 番地を短縮できる入力に対して、最初のリクエストだけを許可する。
+        server.expect(anything()).andRespond(withSuccess("""
+            {"status":"%s","results":[]}
+            """.formatted(status), MediaType.APPLICATION_JSON));
+        GeocodeService service = createGeocodeService(restTemplate);
+
+        GeocodingException exception = assertThrows(GeocodingException.class,
+            () -> service.getLatLng(PREFECTURE, MUNICIPALITY, TOWN_AREA, BLOCK_AND_HOUSE_NUMBER));
+
+        server.verify();
+        assertThat(exception.getAddress()).isEqualTo("福岡県福岡市中央区天神1丁目1-1");
+        assertThat(exception.getMessage()).contains("status=" + status).doesNotContain("error_message");
     }
 
     /**

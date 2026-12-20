@@ -25,14 +25,12 @@ import java.util.List;
 @RequiredArgsConstructor
 public class GeocodeService {
 
-    // Geocoding　API
-    private static class GEOCODING_API {
-
-        //　APIの返却ステータス
-        private static class RESPONSE_STATUS {
-            private static final String OK = "OK";
-        }
-    }
+    // Geocoding APIのリクエスト送信先。
+    private static final String GEOCODING_API_URL = "https://maps.googleapis.com/maps/api/geocode/json";
+    // APIが検索結果を返し、座標の採用判定へ進める状態。
+    private static final String STATUS_OK = "OK";
+    // APIが住所を特定できず、次の住所候補を試す状態。
+    private static final String STATUS_ZERO_RESULTS = "ZERO_RESULTS";
 
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
@@ -62,10 +60,12 @@ public class GeocodeService {
             blockAndHouseNumber
         );
 
+        // 詳細な住所から順に検索し、座標を取得できた住所候補を記録する。
         for (String addressCandidate : addressCandidates) {
+            log.debug("Geocoding APIを呼び出します。address={}", addressCandidate);
             GeoPoint point = callGeocodingApi(addressCandidate);
             if (point != null) {
-                log.debug("Geocoding APIの実行に成功しました: {}", addressCandidate);
+                log.info("Geocodingで座標を取得しました。address={}", addressCandidate);
                 return point;
             }
         }
@@ -78,15 +78,16 @@ public class GeocodeService {
     }
 
     /**
-     * 指定された住所で Geocoding API を呼び出し、完全一致した座標を抽出する。
+     * 指定された住所で Geocoding API を呼び出し、採用条件を満たす最初の座標を返す。
      *
      * @param address Geocoding API に渡す住所
-     * @return 完全一致した座標情報。取得できない場合は null
+     * @return 採用した座標情報。次の住所候補を試す場合は null
+     * @throws GeocodingException APIエラーまたは通信・応答処理の失敗で検索を中止する場合
      */
     private GeoPoint callGeocodingApi(String address) {
         try {
             URI uri = UriComponentsBuilder
-                .fromUriString("https://maps.googleapis.com/maps/api/geocode/json")
+                .fromUriString(GEOCODING_API_URL)
                 .queryParam("address", address)
                 .queryParam("language", "ja")
                 .queryParam("region", "jp")
@@ -94,29 +95,26 @@ public class GeocodeService {
                 .build()
                 .encode(StandardCharsets.UTF_8)
                 .toUri();
-            log.debug("Geocoding API呼出し住所: {}", address);
 
             // Geocoding API実行
             String response = restTemplate.getForObject(uri, String.class);
             JsonNode jsonNode = objectMapper.readTree(response);
-            
-            // APIのステータスチェック
+
+            // 検索結果がない場合は住所を短縮し、API自体の異常では検索を中止する。
             String status = jsonNode.get("status").asText();
-            // 異常終了または返却結果なしの場合
-            if (!StringUtils.equals(GEOCODING_API.RESPONSE_STATUS.OK, status)) {
-
-                String errorMessage = jsonNode.has("error_message")
-                    ? jsonNode.get("error_message").asText()
-                    : "no error_message";
-
-                log.debug("Geocoding APIが異常終了または返却結果なし. status={}, error_message={}, address={}",
-                    status, errorMessage, address);
-
+            if (STATUS_ZERO_RESULTS.equals(status)) {
+                log.debug("Geocodingの検索結果がありません。status={}, address={}", status, address);
                 return null;
+            }
+            if (!STATUS_OK.equals(status)) {
+                throw GeocodingException.createApiErrorException(
+                    redactApiKey(status),
+                    redactApiKey(jsonNode.path("error_message").asText("")),
+                    address
+                );
             }
 
             JsonNode results = jsonNode.get("results");
-            log.debug("Geocoding results = {}", results);
 
             for (JsonNode result : results) {
                 // 曖昧な情報の場合、次の取得結果へ
@@ -145,7 +143,9 @@ public class GeocodeService {
 
             return null;
 
-        // RestTemplateの通信エラー
+        } catch (GeocodingException e) {
+            // APIの診断情報を保持したまま、登録処理のERRORログへ引き継ぐ。
+            throw e;
         } catch (RestClientException e) {
             // RestClientExceptionのメッセージにはAPIキー付きURIが含まれる可能性があるため、原因例外を連結しない。
             throw new GeocodingException(
@@ -153,11 +153,18 @@ public class GeocodeService {
                     + e.getClass().getSimpleName(),
                 address
             );
-        
-        // 上記以外のエラー
         } catch (Exception e) {
             throw new GeocodingException("Geocoding APIの呼び出しに失敗しました", address, e);
         }
     }
 
+    /**
+     * APIキーの実値を [redacted] に置き換え、改行や連続した空白を空白1文字にまとめる。
+     *
+     * @param value APIが返したステータスまたはエラーの詳細
+     * @return APIキーを伏せた1行の文字列
+     */
+    private String redactApiKey(String value) {
+        return StringUtils.normalizeSpace(StringUtils.replace(value, apiKey, "[redacted]"));
+    }
 }

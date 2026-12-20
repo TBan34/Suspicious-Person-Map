@@ -4,7 +4,7 @@
 
 LINE から受信した不審者情報には住所が含まれるが、Google Maps 上にマーカーを表示するには緯度・経度が必要である。そのため、バックエンドで住所を Google Geocoding API へ送信し、取得した座標をデータベースへ保存している。ローカルの通常検証では H2、PostgreSQL 互換性確認ではローカル PostgreSQL を使用し、フロントエンドは保存済みの座標を Google Maps JavaScript API で表示する。本番の接続先は未決定である。
 
-現在の実装は、詳細住所で座標を取得できない場合に住所を短くして再検索する。どの住所候補で取得した座標かは保存していないため、現在の動作と精度上の制約をこの文書に記載する。
+検索結果がない場合や採用できる地点がない場合は、住所を短くして再検索する。API エラーの場合は検索を中止する。データベースには正規化した入力住所を保存し、座標を取得できた住所候補は `INFO` に記録する。
 
 ## 2. 処理フロー
 
@@ -14,7 +14,10 @@ flowchart TD
     normalize --> saveAddress[正規化した住所を保存対象に設定]
     normalize --> candidates[正規化した住所から候補を生成]
     candidates --> request[Geocoding API を順に呼び出す]
-    request --> validate{有効な候補か}
+    request --> status{API の応答}
+    status -->|OK| validate{有効な候補か}
+    status -->|ZERO_RESULTS| remaining
+    status -->|API エラー・通信失敗| error
     validate -->|いいえ| remaining{次の住所候補があるか}
     remaining -->|はい| request
     remaining -->|いいえ| error[実行時例外を通知]
@@ -137,13 +140,13 @@ API キーは、`GOOGLE_GEOCODING_API_KEY` 環境変数を優先し、未設定�
 - NFKC、Unicode 空白の除去、数字間の区切り文字の統一により表記を整える一方、「丁目」や語中の長音をハイフンへ置き換えるような過剰な変換は行わない
 - 都道府県、市区町村、町域・丁目欄の構造を維持し、番地・号だけを右側から段階的に短縮する
 - 入力された必須住所部分より粗い候補は生成しない
-- `status` が `OK` でない場合は、その住所候補を不採用にする
+- `status` が `OK` の場合に検索結果を検証する
 - `partial_match=true` の候補を除外する
 - `types` に `route` を含む候補を除外する
 - `results[0]` に固定せず、返された候補を順に検証する
 - 生の日本語住所を `queryParam` に渡し、`build().encode(StandardCharsets.UTF_8).toUri()` の順で URI を生成する
 
-各住所候補で `status` が `OK` 以外の場合、または採用できる結果がない場合は、次の住所候補を呼び出す。採用できる結果が見つかった時点で `GeoPoint` を返す。許容するすべての候補で取得できない場合は、理由を示すメッセージと最初の住所候補を持つ `GeocodingException` を送出し、登録を中止する。
+`ZERO_RESULTS` の場合と、`OK` でも採用できる結果がない場合に、次の住所候補を試す。採用できる結果が見つかった時点で `GeoPoint` を返す。API 異常時の扱いは[エラーハンドリング](#8-エラーハンドリング)を参照する。
 
 Geocoding に使用する住所文字列は `GeocodingAddressCandidateGenerator` が生成する候補を正本とし、`ReportService` では住所項目を再結合しない。API 呼び出し中に失敗した場合はそのとき使用していた住所候補を、すべての候補が不採用だった場合は最初の住所候補を `GeocodingException` が保持し、`ReportService` がその値を `ReportException` へ引き継ぐ。これにより、API 用とは別に調査用住所を組み立てる処理をなくし、住所表記の食い違いを防ぐ。
 
@@ -188,13 +191,20 @@ for (JsonNode result : results) {
 
 | 状態                                          | 現在の処理                        |
 | --------------------------------------------- | --------------------------------- |
-| `status` が `OK` 以外                         | `null` を返し、次の住所候補を試す |
+| `ZERO_RESULTS`                                | `null` を返し、次の住所候補を試す |
+| `OK` と `ZERO_RESULTS` 以外のステータス       | 使用中の住所候補と API の診断情報を持つ `GeocodingException` を送出し、検索を中止する |
 | すべての結果が `partial_match` または `route` | `null` を返し、次の住所候補を試す |
 | `geometry` がない                             | 次の結果候補を確認する            |
 | HTTP 通信エラー                               | 使用した住所候補を保持する `GeocodingException` として上位へ通知する |
 | すべての住所候補で取得できない                | 理由を示すメッセージと最初の住所候補を保持する `GeocodingException` として上位へ通知し、登録を中止する |
 
-現在は `ZERO_RESULTS` と、`REQUEST_DENIED` など再試行しても解決しない API エラーを区別していない。また、`geometry.location` や緯度・経度の存在を個別に検証していない。症状ごとの確認方法は [`../operations/troubleshooting.md`](../operations/troubleshooting.md) を参照する。
+`OVER_DAILY_LIMIT`、`OVER_QUERY_LIMIT`、`REQUEST_DENIED`、`INVALID_REQUEST`、`UNKNOWN_ERROR` では、その時点で登録を中止する。同じ住所での自動再試行は行わない。
+
+- `DEBUG` には API 呼び出し時の検索住所を記録する。検索結果がない場合は `ZERO_RESULTS` と検索住所を記録する。検索結果の配列は出力しない。
+- `INFO` には座標を取得できたときに API に送った住所を記録する。
+- 失敗時は `ReportService` が処理段階と調査用住所を `ERROR` に1回記録する。API 異常時は `GeocodeService` が診断情報に含まれる API キーの実値を `[redacted]` に置き換える。診断文中の URL もキーの実値だけを伏せて残す。`GeocodingException.createApiErrorException()` が `status` と、取得できた場合は `error_message` を例外メッセージに含める。
+
+`geometry.location` や緯度・経度の存在は個別に検証していない。症状ごとの確認方法は [`../operations/troubleshooting.md`](../operations/troubleshooting.md) を参照する。
 
 ## 9. 精度上の制約
 
@@ -208,7 +218,7 @@ Google の定義では、`GEOMETRIC_CENTER` は道路のようなポリライン
 
 ## 10. 今後の改善
 
-候補の採用精度、API ステータス別の処理、Google が返す位置精度の評価を主な改善対象としている。
+候補の採用精度、Google が返す位置精度の評価を主な改善対象としている。
 
 ## 関連ファイル
 
