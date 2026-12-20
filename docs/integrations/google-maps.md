@@ -91,9 +91,9 @@ API キーは、`GOOGLE_GEOCODING_API_KEY` 環境変数を優先し、未設定�
 
 ### Google Maps JavaScript API
 
-フロントエンドの `MapView` は `@react-google-maps/api` の `useLoadScript` を使用し、`VITE_GOOGLE_MAPS_API_KEY` から API キーを読み込む。報告データの `latitude` または `longitude` が `null` の場合はマーカーを作成せず、値がある場合は数値へ変換して `Marker` の座標に設定する。
+フロントエンドの `MapView` は `@react-google-maps/api` の `useLoadScript` を使用し、`VITE_GOOGLE_MAPS_API_KEY` から API キーを読み込む。不審者情報の `latitude` または `longitude` が `null` の場合はマーカーを作成せず、値がある場合は数値へ変換して `Marker` の座標に設定する。
 
-マーカーを選択すると対応する報告を選択状態にし、詳細欄へ表示する。Maps JavaScript API の読み込みに失敗した場合は、地図の代わりにエラーメッセージを表示する。
+マーカーを選択すると対応する不審者情報を選択状態にし、詳細欄へ表示する。Maps JavaScript API の読み込みに失敗した場合は、地図の代わりにエラーメッセージを表示する。
 
 ## 4. 発生した問題
 

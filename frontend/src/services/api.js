@@ -6,7 +6,7 @@ if (API_BASE_URL === undefined) {
   throw new Error('VITE_API_BASE_URL is not configured');
 }
 
-// 全レポート取得
+// 不審者情報を全件取得する。
 export async function getReports() {
   const response = await fetch(`${API_BASE_URL}/api/reports`);
   if (!response.ok) {
@@ -15,7 +15,7 @@ export async function getReports() {
   return await response.json();
 }
 
-// 特定レポート追加などが必要な場合（将来的に）
+// 不審者情報を追加する場合の処理（将来用）。
 export async function addReport(data) {
   const response = await fetch(`${API_BASE_URL}/api/reports`, {
     method: 'POST',

@@ -143,7 +143,7 @@ npm run dev
 
 ## 7. LINE Webhook を確認する
 
-この手順は、LINE Platform からローカル環境への Webhook と報告登録を確認する場合だけ実施する。
+この手順は、LINE Platform からローカル環境への Webhook と不審者情報の登録を確認する場合だけ実施する。
 
 1. `local-h2` または `local-postgres` Profile でバックエンドを起動する。
 2. 別のターミナルで ngrok を起動する。

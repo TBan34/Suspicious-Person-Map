@@ -3,12 +3,12 @@ import React from 'react';
 
 function ReportList({ reports }) {
   if (!reports || reports.length === 0) {
-    return <p>報告データがありません。</p>;
+    return <p>不審者情報がありません。</p>;
   }
 
   return (
     <div style={{ marginTop: '1rem' }}>
-      <h2>報告一覧</h2>
+      <h2>不審者情報一覧</h2>
       <table border="1" cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
           <tr>

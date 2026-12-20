@@ -167,7 +167,7 @@ cd backend
 | [`backend/src/main/resources/db/changelog/master.yaml`](../../backend/src/main/resources/db/changelog/master.yaml) | 変更履歴の入口。`changes/reports.yaml` を相対パスで読み込む |
 | [`backend/src/main/resources/db/changelog/changes/reports.yaml`](../../backend/src/main/resources/db/changelog/changes/reports.yaml) | `reports` テーブルを作成する初期変更セット（`id: 01-create-reports`、`author: spm`） |
 
-初期変更セットでは、`ReportEntity` に対応するカラム、型、文字数上限、主キー、NOT NULL制約、自動採番を定義している。rollbackは `reports` テーブルの削除であり、実行すると保存済みの報告データも削除される。
+初期変更セットでは、`ReportEntity` に対応するカラム、型、文字数上限、主キー、NOT NULL制約、自動採番を定義している。rollbackは `reports` テーブルの削除であり、実行すると保存済みの不審者情報も削除される。
 
 現在の `backend/pom.xml` にはLiquibaseの依存関係や実行用プラグインがなく、`application-prod.properties` にも変更履歴の読み込み設定はない。このため、変更履歴の配置だけではアプリケーション起動時に自動適用されない。Hibernateの `validate` は既存スキーマの検証のみを行い、テーブルの作成・更新は行わない。
 
