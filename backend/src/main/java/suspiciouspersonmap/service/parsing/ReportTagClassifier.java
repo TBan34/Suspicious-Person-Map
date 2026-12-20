@@ -12,8 +12,6 @@ import suspiciouspersonmap.exception.ReportException;
 /** 概要に明記された不審者側の行為を正規タグへ分類し、重複と件数を検証する。 */
 @Component
 public class ReportTagClassifier {
-    // 「」内の発言内容を取得する正規表現のキャプチャグループ名。
-    private static final String SPOKEN_CONTENT_GROUP_NAME = "spokenContent";
     // 1件の不審者情報に保存できるタグの最大件数。
     private static final int MAX_TAG_COUNT = 3;
 
@@ -25,11 +23,14 @@ public class ReportTagClassifier {
         "不審な声かけ", "威嚇", "大声・奇声", "住居侵入", "不審な訪問"
     );
 
-    // 「」内を発言部分として特定する。
-    // 行為タグの判定時は発言部分を除外し、要求しただけの行為を実行済みとして扱わない。
-    private static final Pattern SPOKEN_CONTENT_PATTERN = Pattern.compile(
-        "「(?<" + SPOKEN_CONTENT_GROUP_NAME + ">[^」]*)」"
+    // 発言の範囲をかぎ括弧ごと取得する。実際の行為を判定するときはこの範囲を除外する。
+    private static final Pattern SPOKEN_CONTENT_PATTERN = Pattern.compile("「[^」]*」");
+    // 隣接する引用と、それらに共通する「と」「等と」「などと」に続く説明を取り出す。
+    private static final Pattern QUOTED_SPEECH_PATTERN = Pattern.compile(
+        "(?<quotes>(?:「[^」]*」)+)(?<description>(?:(?:等|など)?と[^、。「]*)?)"
     );
+    // 発言内の句点を残し、地の文の句点で概要を文ごとに分ける。
+    private static final Pattern SENTENCE_PATTERN = Pattern.compile("(?:[^「。]++|「[^」]*」)+");
     // 不審者以外の人物による反応を文単位で分類対象から除外する。
     private static final Pattern NON_SUSPICIOUS_PERSON_RESPONSE_PATTERN = Pattern.compile(
         "(?:女性|女児|男児|児童|被害者|保護者|教員|目撃した男性)(?:ら)?(?:が|は|から)"
@@ -57,10 +58,12 @@ public class ReportTagClassifier {
     );
 
     // タグ：身体接触。被害者の身体部位への成立した接触を検出する。
+    // 肩・身体を押される行為と脚を触られる行為は、部位と動作の組み合わせで判定する。
     // 要求、自分の身体への接触、「～されそう」は対象外。
     private static final Pattern PHYSICAL_CONTACT_PATTERN = Pattern.compile(
         "(?:身体|体|腕|手|手のひら|肩|足首|足|顔|お腹|胸|臀部|尻)[^。、「」]{0,15}"
         + "(?:触られ|触れられ|掴まれ|つかまれ|押しあてられ|叩かれ|手を掛けられ)(?!そう)"
+        + "|(?:肩|身体)を押され(?!そう)|脚を触られ(?!そう)"
         + "|抱き(?:つ|付|着)かれ(?!そう)|抱きついたりされ|くすぐられ"
     );
     // タグ：身体接触未遂。「触られそう」「抱きつかれそう」などを検出する。
@@ -72,15 +75,26 @@ public class ReportTagClassifier {
     private static final Pattern SEXUAL_CONTACT_PATTERN = Pattern.compile(
         "わいせつ事案|(?:身体|体|臀部|尻|胸)を(?:触|揉)"
     );
+    // 露出とわいせつな言動の判定で共通に使う、身体全体と部位の名称。
+    private static final String BODY_OR_PART_EXPRESSION =
+        "(?<!\\p{IsHan})(?:右|左)?(?:体|身体|からだ|頭|顔|髪(?:の毛)?|耳|頬|首|肩|背中|腕|肘|手(?:首|のひら)?"
+        + "|指|胸|乳房|おっぱい|腹部|お腹|腰|臀部|(?:お)?尻|股間|性器|上半身|下半身|太もも|膝|脚|足(?:首)?)";
+    // 体全体や部位に触れたいことを表す。助詞「を」の省略も許容する。
+    private static final String BODY_TOUCH_REQUEST_EXPRESSION = BODY_OR_PART_EXPRESSION + "を?触りたい";
     // タグ：わいせつな言動。性的な発言または自身の下半身を触る行為を検出する。
-    // 第三者への接触や露出とは別に扱う。
+    // 「触りたい」は、かぎ括弧内か「～と言われる」など発言と分かる箇所で判定する。
     private static final Pattern SEXUAL_BEHAVIOR_PATTERN = Pattern.compile(
         "卑猥|卑わい|キスしよう|下着何色|パパ活|服を脱げ|パンツ見せ|揉ませて"
         + "|触らせて|触っていい|自身の股間|下半身を触るところ|自分のズボンを下げよう"
+        + "|「[^「」]*" + BODY_TOUCH_REQUEST_EXPRESSION + "[^「」]*」"
+        + "|" + BODY_TOUCH_REQUEST_EXPRESSION + "(?:と|などと)(?:言われ|言う|声を(?:かけ|掛け))"
     );
-    // タグ：露出。全裸、性器・下半身を見せるなどの行為を検出する。
+    // タグ：露出。全裸、性器・下半身を出す行為、身体全体や部位を見せる行為を検出する。
+    // 「腹部を見せられる」のように、身体を見せた行為と、見せるよう求めた発言を区別する。
     private static final Pattern EXPOSURE_PATTERN = Pattern.compile(
-        "露出|全裸|(?:下半身|性器)を(?:見せ|出し|出す)"
+        "露出|全裸|(?:下半身|性器)を(?:出し|出す)"
+        + "|" + BODY_OR_PART_EXPRESSION + "を見せ(?:つけ)?(?:られ)?"
+        + "(?:る(?!か)|た|ました|て(?!ほしい|欲しい|ください|くれ|と)|(?=[、。]|$))"
     );
     // タグ：盗撮、撮影行為。実際の撮影、またはカメラ等を対象へ向けた行為を検出する。
     // 発言内の撮影依頼は事前に除外する。
@@ -114,9 +128,13 @@ public class ReportTagClassifier {
     private static final Pattern VOICE_PATTERN = Pattern.compile(
         "声を(?:かけ|掛け)|声かけ|声掛け|呼び止め|道を尋ね|と言われ|と言う"
     );
-    // タグ：威嚇。殺害予告、暴言、怒鳴り声などを検出する。
+    // タグ：威嚇。殺害予告、暴言、怒鳴り声、相手を威圧する強い命令を検出する。
+    // 命令は発言中の一区切りとして判定する。「邪魔だ、そこをどけよ！」は対象で、「どいてください」は対象外。
     private static final Pattern THREAT_PATTERN = Pattern.compile(
         "殺すぞ|生意気|暴言|脅[しすさ]|怒鳴|「わっ」と大声"
+        + "|「(?:[^「」]*[、。!]\\h*)?(?:さっさと|とっとと|今すぐ|早く)?"
+        + "(?:(?:そこを|そこから)?(?:どけ|退け)|黙れ|失せろ|消えろ)(?:よ)?"
+        + "\\h*(?:[、。!][^「」]*)?」"
     );
     // タグ：大声・奇声。相手不明の大声・奇声を検出する。
     // 明確な威嚇が同時に成立する場合は威嚇を優先する。
@@ -178,7 +196,7 @@ public class ReportTagClassifier {
         if (!tags.contains("威嚇")) {
             addTagWhenMatched(tags, "大声・奇声", LOUD_VOICE_PATTERN, textWithoutSpokenContent);
         }
-        addVoiceTag(tags, suspiciousPersonContext, textWithoutSpokenContent);
+        addVoiceTag(tags, suspiciousPersonContext);
         // 「接近」「近寄る」等が明記され、他の具体的な行為がない場合だけ「不審な接近」を付与する。
         // 接近表現にも一致しない場合は、後続の検証でタグ判定不能エラーとする。
         if (tags.isEmpty()) {
@@ -244,47 +262,52 @@ public class ReportTagClassifier {
      * レスポンス: なし。
      * @param tags 判定したタグの追加先
      * @param suspiciousPersonContext 不審者の行為・発言を判定するための概要
-     * @param textWithoutSpokenContent 発言部分を除いた行為タグ判定用テキスト
      */
-    private void addVoiceTag(
-            Set<String> tags,
-            String suspiciousPersonContext,
-            String textWithoutSpokenContent) {
+    private void addVoiceTag(Set<String> tags, String suspiciousPersonContext) {
         // 訪問時の会話は「不審な訪問」に含め、同じ行為へ「不審な声かけ」を重複付与しない。
-        if (!tags.contains("不審な訪問")
-                && containsOrdinaryVoice(suspiciousPersonContext, textWithoutSpokenContent)) {
-            tags.add("不審な声かけ");
+        if (tags.contains("不審な訪問")) {
+            return;
+        }
+
+        // 別の文に威嚇や性的な発言があっても、通常の声かけが記された文は個別に判定する。
+        Matcher sentenceMatcher = SENTENCE_PATTERN.matcher(suspiciousPersonContext);
+        while (sentenceMatcher.find()) {
+            String sentence = sentenceMatcher.group();
+            if (containsOrdinaryVoice(sentence)) {
+                tags.add("不審な声かけ");
+                return;
+            }
         }
     }
 
     /**
      * 威嚇・性的発言ではない通常の声かけが含まれるか判定する。
-     * @param suspiciousPersonContext 不審者の行為・発言を判定するための概要
-     * @param textWithoutSpokenContent 発言部分を除いた行為タグ判定用テキスト
+     * @param sentence 不審者の行為や発言を記した一文
      * @return 通常の声かけが含まれる場合はtrue
      */
-    private boolean containsOrdinaryVoice(
-            String suspiciousPersonContext,
-            String textWithoutSpokenContent) {
+    private boolean containsOrdinaryVoice(String sentence) {
+        String textWithoutSpokenContent = SPOKEN_CONTENT_PATTERN.matcher(sentence).replaceAll("");
         if (!VOICE_PATTERN.matcher(textWithoutSpokenContent).find()) {
             return false;
         }
 
-        // 「」内の発言を順に確認し、威嚇・性的発言ではない通常の声かけを探す。
-        Matcher spokenContentMatcher = SPOKEN_CONTENT_PATTERN.matcher(suspiciousPersonContext);
-        while (spokenContentMatcher.find()) {
-            String spokenContent = spokenContentMatcher.group(SPOKEN_CONTENT_GROUP_NAME);
-            if (SEXUAL_BEHAVIOR_PATTERN.matcher(spokenContent).find()
-                    || THREAT_PATTERN.matcher(spokenContent).find()) {
-                continue;
+        // 引用の内容と直後の説明から、その発言が通常の声かけに当たるかを確認する。
+        Matcher speechMatcher = QUOTED_SPEECH_PATTERN.matcher(sentence);
+        while (speechMatcher.find()) {
+            Matcher quoteMatcher = SPOKEN_CONTENT_PATTERN.matcher(speechMatcher.group("quotes"));
+            String speechDescription = speechMatcher.group("description");
+            while (quoteMatcher.find()) {
+                String speech = quoteMatcher.group() + speechDescription;
+                if (!THREAT_PATTERN.matcher(speech).find() && !SEXUAL_BEHAVIOR_PATTERN.matcher(speech).find()) {
+                    return true;
+                }
             }
-            return true;
         }
 
         // 「」内に通常発言がない場合は、地の文だけで記載された通常の声かけかを判定する。
         // 例:「男から声を掛けられ、腕を掴まれる」は通常の声かけとして扱う。
-        return !THREAT_PATTERN.matcher(suspiciousPersonContext).find()
-            && !SEXUAL_BEHAVIOR_PATTERN.matcher(suspiciousPersonContext).find();
+        return !THREAT_PATTERN.matcher(sentence).find()
+            && !SEXUAL_BEHAVIOR_PATTERN.matcher(sentence).find();
     }
 
     /**

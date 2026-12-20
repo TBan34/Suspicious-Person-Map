@@ -39,6 +39,105 @@ class ReportTagClassifierTest {
     }
 
     /**
+     * 実例の概要で、発言と、押す・触る・身体を見せる行為をそれぞれ分類することを確認する。
+     * 同じ発言に、不審な声かけを威嚇やわいせつな言動と重ねて付けないことも確認する。
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "通行中の小学生２名が、見知らぬ女性から「どけ」と言われ、肩を押される事案が発生しました。|威嚇,身体接触",
+        "商業施設内において、女性が見知らぬ男から「おっぱい触りたい」等と声をかけられる事案が発生しました。|わいせつな言動",
+        "通行中の小学生女児が、見知らぬ男から呼び止められ、腹部で身体を押される事案が発生しました。|不審な声かけ,身体接触",
+        "小学生男児らが、見知らぬ男から声をかけられ、脚を触られる事案が発生しました。|不審な声かけ,身体接触",
+        "通行中の女児が見知らぬ男からすれ違いざまに「ばいばい」などと声をかけられ、腹部を見せられる事案が発生しました。|不審な声かけ,露出"
+    })
+    void classifiesReportedActionsAndSpeech(String description, String expectedTags) {
+        assertThat(classifier.classify(description)).containsExactlyInAnyOrder(expectedTags.split(","));
+    }
+
+    /**
+     * 肩を押されたと過去形で記された場合と、脚を触られたと文の途中で記された場合に、
+     * 身体接触を付けることを確認する。
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "女性が男から肩を押された。",
+        "女性が男から脚を触られ、男は立ち去った。"
+    })
+    void classifiesCompletedPhysicalContact(String description) {
+        assertThat(classifier.classify(description)).containsExactly("身体接触");
+    }
+
+    /**
+     * 身体を見せた行為に露出を付けることを確認する。
+     * 見せるという発言、見せてほしいという依頼、物を見せた行為は露出として扱わないことも確認する。
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "女性が男から身体を見せられる事案が発生しました。|露出",
+        "女性が男から声をかけられ、右腕を見せられました。|不審な声かけ,露出",
+        "男が通行中の女性に背中を見せつけたという事案が発生しました。|露出",
+        "男が女性に背中を見せて立ち去った。|露出",
+        "女性が男から「腕を見せるぞ」と言われました。|不審な声かけ",
+        "女性が男から腕を見せてほしいと言われました。|不審な声かけ",
+        "女性が男から下半身を見せてほしいと言われました。|不審な声かけ",
+        "女性が男から腕を見せられるかと言われました。|不審な声かけ",
+        "女性が男から声をかけられ、スマホの本体を見せられました。|不審な声かけ"
+    })
+    void classifiesShowingTheBody(String description, String expectedTags) {
+        assertThat(classifier.classify(description)).containsExactlyInAnyOrder(expectedTags.split(","));
+    }
+
+    /**
+     * 身体を触りたいという発言は、助詞「を」の省略やかぎ括弧のない記述でもわいせつな言動とする。
+     * 物に触れたいという発言や、別に記載された通常の声かけは不審な声かけとして残ることを確認する。
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "女性が男から「体を触りたい」と言われました。|わいせつな言動",
+        "女性が男から「少し腕触りたい」と声をかけられました。|わいせつな言動",
+        "女性が男から身体を触りたいと言われました。|わいせつな言動",
+        "女性が男から「スマホの本体を触りたい」と言われました。|不審な声かけ",
+        "女性が男から「何年生？」「髪を触りたい」と声をかけられました。|不審な声かけ,わいせつな言動",
+        "女性は男から道を尋ねられました。その後、身体を触りたいと言われました。|不審な声かけ,わいせつな言動"
+    })
+    void classifiesSpeechAboutWantingToTouch(String description, String expectedTags) {
+        assertThat(classifier.classify(description)).containsExactlyInAnyOrder(expectedTags.split(","));
+    }
+
+    /**
+     * 語句や句読点を伴う強い命令にも威嚇を付けることを確認する。
+     * 通常の依頼や、別の発言として記された声かけには不審な声かけを付けることも確認する。
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "女性が男から「邪魔だ、そこをどけよ！」と言われました。|威嚇",
+        "女性が男から「さっさと退け」と言われました。|威嚇",
+        "女性が男から「黙れ」と言われました。|威嚇",
+        "女性が男から「もう一度言う。黙れ」と言われました。|威嚇",
+        "女性が男から「何年生？」「失せろ」と声をかけられました。|威嚇,不審な声かけ",
+        "女性は男から道を尋ねられました。その後、「黙れ」と言われました。|威嚇,不審な声かけ",
+        "女性が男から「そこをどいてください」と言われました。|不審な声かけ"
+    })
+    void classifiesIntimidatingCommands(String description, String expectedTags) {
+        assertThat(classifier.classify(description)).containsExactlyInAnyOrder(expectedTags.split(","));
+    }
+
+    /**
+     * 引用に続く説明で威嚇またはわいせつな言動と分かる発言に、不審な声かけを重ねないことを確認する。
+     * 同じ文に別の通常の声かけが記されている場合は、不審な声かけも付ける。
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "女性が男から「わっ」と大声で声をかけられました。|威嚇",
+        "女性が「何か言いたいことがあるのか」「子供が謝れよ」等と怒鳴りながら声をかけられました。|威嚇",
+        "女性が男から「下の方を触ってもいい？」などと卑わいな声をかけられました。|わいせつな言動",
+        "女性が「何年生？」と声をかけられ、その後「子供が謝れよ」と怒鳴られました。|不審な声かけ,威嚇"
+    })
+    void usesTheDescriptionOfEachQuotedSpeech(String description, String expectedTags) {
+        assertThat(classifier.classify(description)).containsExactlyInAnyOrder(expectedTags.split(","));
+    }
+
+    /**
      * 同一行為の重複だけを抑制し、別行為のタグや接触未遂を保持することを確認する。
      */
     @ParameterizedTest
