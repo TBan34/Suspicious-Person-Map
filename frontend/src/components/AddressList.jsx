@@ -3,7 +3,7 @@ import './AddressList.css';
 
 function AddressList({ reports, onSelect, selectedReport }) {
   // アコーディオン: 開いているグループの index（null はすべて閉じる）
-  const [openIndex, setOpenIndex] = useState(0);
+  const [openIndex, setOpenIndex] = useState(null);
 
   // 都道府県+市区町村でグループ化
   const groupedReports = useMemo(() => {
