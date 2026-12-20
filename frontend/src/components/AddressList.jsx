@@ -62,14 +62,8 @@ function AddressList({ reports, onSelect, selectedReport }) {
                   <div className="address-group-items">
                     {group.reports.map((report) => {
                       const address =
-                        [
-                          report.prefecture,
-                          report.municipality,
-                          report.townArea,
-                          report.blockAndHouseNumber,
-                        ]
-                          .filter(Boolean)
-                          .join(' ') || '住所未設定';
+                        [report.townArea, report.blockAndHouseNumber].filter(Boolean).join(' ') ||
+                        '住所未設定';
                       const isSelected = selectedReport?.id === report.id;
 
                       return (
