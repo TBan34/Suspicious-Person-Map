@@ -1,6 +1,7 @@
 package suspiciouspersonmap.service;
 
 import java.sql.SQLException;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -19,7 +20,7 @@ import suspiciouspersonmap.repository.ReportRepository;
 import suspiciouspersonmap.service.parsing.ReportTextParser;
 
 /**
- * 不審者情報周りのサービスロジック
+ * 不審者情報の登録と取得を行う。
  */
 @Slf4j
 @Service
@@ -55,6 +56,15 @@ public class ReportService {
             logProcessingFailure(e);
             throw e;
         }
+    }
+
+    /**
+     * 保存済みの不審者情報を全件取得し、住所順に並べる。
+     *
+     * @return 住所順の不審者情報 Entity 一覧
+     */
+    public List<ReportEntity> findReports() {
+        return ReportAddressOrder.sort(reportRepository.findAll());
     }
 
     /**
@@ -310,5 +320,4 @@ public class ReportService {
     private String describeMissingValueState(String value) {
         return value == null ? "null" : "blank";
     }
-
 }

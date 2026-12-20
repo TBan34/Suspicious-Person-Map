@@ -15,11 +15,11 @@
 - LINE Webhook の受信元を署名で検証する
 - メッセージからタグ、発生日時、住所、概要を抽出する
 - 住所表記を正規化し、Google Geocoding API から緯度・経度を取得する
-- 報告と座標をデータベースへ保存する
-- 保存済み報告を画面表示用 DTO として提供する
-- 報告を情報一覧、Google Maps のマーカー、詳細欄へ表示する
+- 不審者情報と座標をデータベースへ保存する
+- 保存済みの不審者情報を画面表示用 DTO として提供する
+- 不審者情報を情報一覧、Google Maps のマーカー、詳細欄へ表示する
 
-登録失敗時は送信元のLINEトークへ固定文言のエラー返信を試みる。ユーザー管理、報告の更新・削除、管理画面、その他の通知、公開環境へのデプロイは現在の実装範囲に含まれない。本番データベースはAmazon RDS for PostgreSQLを対象とし、スキーマ管理の状況は[データベース環境と運用](../development/database.md#現在のスキーマ管理)を参照する。
+登録失敗時は送信元のLINEトークへ固定文言のエラー返信を試みる。ユーザー管理、不審者情報の更新・削除、管理画面、その他の通知、公開環境へのデプロイは現在の実装範囲に含まれない。本番データベースはAmazon RDS for PostgreSQLを対象とし、スキーマ管理の状況は[データベース環境と運用](../development/database.md#現在のスキーマ管理)を参照する。
 
 ## システムコンテキスト
 
@@ -39,7 +39,7 @@ flowchart LR
     backend -->|登録失敗時のエラー返信| line
     backend -->|住所候補を送信| geocoding
     geocoding -->|緯度・経度| backend
-    backend -->|報告を保存・取得| database
+    backend -->|不審者情報を保存・取得| database
     viewer -->|ブラウザで閲覧| frontend
     frontend -->|GET /api/reports| backend
     backend -->|ReportDto の JSON 配列| frontend
@@ -66,6 +66,7 @@ flowchart LR
         webhookService[LineWebhookService]
         replyService[LineReplyService]
         reportService[ReportService]
+        addressOrder[ReportAddressOrder]
         parser[ReportTextParser]
         normalizer[AddressNormalizer]
         candidates[GeocodingAddressCandidateGenerator]
@@ -89,7 +90,8 @@ flowchart LR
     geocode --> candidates
     geocode -->|HTTPS| google[Google Geocoding API]
     reportService --> repository
-    reportController --> repository
+    reportController --> reportService
+    reportService -->|取得時| addressOrder
     repository --> entity
     entity --> db
 ```
@@ -100,35 +102,34 @@ flowchart LR
 | `LineWebhookSignatureVerifier` | 未加工のリクエスト本文と `X-Line-Signature` をチャネルシークレットで検証する |
 | `LineWebhookService` | Webhookを一つのタスクとして実行基盤へ引き渡し、別スレッドでイベントを順に処理する。登録トランザクションの外で失敗を捕捉してLINE返信を呼び出す |
 | `LineReplyService` | 応答トークンを使い、固定文言の登録エラーを送信元のLINEトークへ返信する |
-| `ReportService` | 入力検証、メッセージ解析、日時変換、住所正規化、Geocoding、Entity 生成、保存を一つのトランザクションで調整する |
+| `ReportService` | 不審者情報の検証から保存までを一つのトランザクションで行い、取得時は住所順に並べる |
+| `ReportAddressOrder` | 市区町村、町域名、丁目、番地、ID の順に比較し、不審者情報を並べ替える |
 | `ReportTextParser` | テキストから日時・住所・概要・正規タグを外部APIなしで検証・抽出する |
 | `AddressNormalizer` | 住所項目の Unicode・空白・数字間の区切り表記を正規化する |
 | `GeocodingAddressCandidateGenerator` | 必須の住所部分を保ったまま、詳細なものから順に Geocoding 用候補を生成する |
 | `GeocodeService` | Google Geocoding API を呼び、部分一致や道路として解釈された候補を除外して座標を返す |
 | `ReportRepository` | Spring Data JPA を介して `reports` テーブルを読み書きする |
-| `ReportController` | `GET /api/reports` で Entity を画面表示用 `ReportDto` に変換して返す |
-
-`ReportController` は現在 Service を介さず `ReportRepository` を直接参照している。これは現状の読み取り処理が全件取得と DTO 変換だけで構成されているためである。
+| `ReportController` | `GET /api/reports` で `ReportService` の取得結果を画面表示用 `ReportDto` に変換して返す |
 
 LINE返信の入出力・アクセストークンの設定・通信失敗時の扱いは[LINE連携仕様](../integrations/line-messaging-api.md#lineエラー返信の通信部品)を参照する。
 
 ### フロントエンド
 
-フロントエンドは React の単一ページアプリケーションである。初回表示時に報告一覧を取得し、同じ報告オブジェクトを一覧、地図、詳細欄で共有する。
+フロントエンドは React の単一ページアプリケーションである。初回表示時に不審者情報を取得し、一覧、地図、詳細欄で同じオブジェクトを共有する。
 
 | コンポーネント | 主な責務 |
 | --- | --- |
-| `App` | 報告一覧、選択中の報告、読み込み状態を管理し、画面の 3 領域を構成する |
-| `services/api.js` | `VITE_API_BASE_URL` を基準にバックエンドの報告取得 API を呼び出す |
-| `AddressList` | 報告を都道府県と市区町村でグループ化し、選択可能な情報一覧として表示する |
-| `MapView` | Maps JavaScript API を読み込み、座標を持つ報告をマーカーとして表示する |
-| `ReportDetail` | 選択された報告の発生日時、住所、概要、タグを表示する |
+| `App` | 不審者情報の一覧、選択中の不審者情報、読み込み状態を管理し、画面の 3 領域を構成する |
+| `services/api.js` | `VITE_API_BASE_URL` を基準にバックエンドの不審者情報の取得 API を呼び出す |
+| `AddressList` | API の返却順に不審者情報を都道府県と市区町村でグループ化し、選択可能な情報一覧として表示する |
+| `MapView` | Maps JavaScript API を読み込み、座標を持つ不審者情報をマーカーとして表示する |
+| `ReportDetail` | 選択された不審者情報の発生日時、住所、概要、タグを表示する |
 
-情報一覧とマーカーのどちらから報告を選択しても、`App` の同じ選択状態が更新され、詳細欄と選択中マーカーの表示へ反映される。フロントエンドは報告の登録処理を行わない。
+情報一覧とマーカーのどちらから不審者情報を選択しても、`App` の同じ選択状態が更新され、詳細欄と選択中マーカーの表示へ反映される。フロントエンドは不審者情報の登録処理を行わない。
 
 ## 主要なデータフロー
 
-### 1. LINE から報告を登録する
+### 1. LINE から不審者情報を登録する
 
 ```mermaid
 sequenceDiagram
@@ -165,7 +166,7 @@ sequenceDiagram
                 Google-->>Geocode: 検索結果
             end
             Geocode-->>Service: 採用した座標
-            Service->>DB: 報告と採用した座標を保存
+            Service->>DB: 不審者情報と採用した座標を保存
             Service-->>WebhookService: 登録完了
         end
     end
@@ -173,31 +174,38 @@ sequenceDiagram
 
 上図は単一イベントが正常に登録される経路を示す。登録処理は別スレッドで実行され、同一リクエストの全イベントを順に処理する。別々のWebhookは並行して処理できる。解析エラーではそのイベントのGeocodingと保存に進まず、入力値を含まないエラー種別・項目・原因をERRORログへ1回だけ出力する。1件の失敗でも後続イベントへ進み、成功したイベントの登録は保持する。対応形式・拒否条件は[メッセージ解析](../integrations/line-messaging-api.md#メッセージ解析)、HTTP応答と実行基盤は[非同期受付](../integrations/line-messaging-api.md#webhookの非同期受付)、イベント単位の失敗処理は[複数イベントの仕様](../integrations/line-messaging-api.md#同一webhook内の複数イベント)を参照する。
 
-`ReportService.registerReport` には `@Transactional` が付いている。現在の処理順は Geocoding の完了後に 1 件を保存するため、外部 API の呼び出し結果とデータベース保存が別々の報告として残る構成ではない。ただし、外部の Geocoding API 自体はデータベーストランザクションの対象外である。
+`ReportService.registerReport` には `@Transactional` が付いている。Geocoding が完了した後、不審者情報と取得した座標をまとめて 1 件のレコードに保存する。ただし、外部の Geocoding API 自体はデータベーストランザクションの対象外である。
 
-### 2. 保存済み報告を閲覧する
+### 2. 保存済みの不審者情報を閲覧する
 
 ```mermaid
 sequenceDiagram
     actor Viewer as Web 閲覧者
     participant Frontend as React
     participant API as ReportController
+    participant Service as ReportService
     participant DB as H2 または PostgreSQL
     participant Maps as Google Maps JavaScript API
 
     Viewer->>Frontend: 画面を開く
     Frontend->>API: GET /api/reports
-    API->>DB: reports を全件取得
-    DB-->>API: ReportEntity の一覧
+    API->>Service: 保存済みの不審者情報を取得
+    Service->>DB: ReportRepository を介して reports を全件取得
+    DB-->>Service: ReportEntity の一覧
+    Service-->>API: 住所順の ReportEntity 一覧
     API-->>Frontend: ReportDto の JSON 配列
     Frontend->>Maps: 地図を読み込む
     Maps-->>Frontend: 地図描画機能
     Frontend-->>Viewer: 情報一覧とマーカーを表示
     Viewer->>Frontend: 一覧またはマーカーを選択
-    Frontend-->>Viewer: 報告詳細を表示
+    Frontend-->>Viewer: 不審者情報の詳細を表示
 ```
 
-API は現在、保存済み報告をページングや検索条件なしで全件返す。フロントエンドは取得したデータをブラウザ内で住所別にグループ化し、緯度・経度を持つ報告だけを地図へ描画する。
+API は保存済みの不審者情報を全件取得し、市区町村、町域名の順に文字列の昇順で返す。
+
+同じ町域では丁目、番地の順に数値の昇順で並べる。`2番` と `2番地` は同じ番地として扱う。丁目や番地を省略した住所は各項目の先頭に置く。住所の比較結果が同じ不審者情報は ID の昇順とする。
+
+フロントエンドは取得した順序で不審者情報を都道府県と市区町村ごとにグループ化し、緯度・経度を持つ不審者情報だけを地図へ描画する。
 
 ## データと公開範囲
 
@@ -210,14 +218,14 @@ flowchart LR
     dto[ReportDto]
     browser[ブラウザ表示]
 
-    webhook -->|ユーザー ID と報告内容| entity
+    webhook -->|ユーザー ID と不審者情報| entity
     entity -->|ユーザー ID を除外して変換| dto
     dto --> browser
 ```
 
 LINE ユーザー ID は保存には使用するが、`ReportDto` に含めないため `GET /api/reports` のレスポンスには公開されない。一方、住所、座標、発生日時、タグ、概要は公開対象の不審者情報であり、API で返して地図、一覧、詳細欄に表示する。このプロジェクトでは、これらの不審者情報を個人情報または秘密情報として扱わない。
 
-報告取得 API は公開対象の不審者情報を提供するため、現在はアプリケーション独自の認証・認可を設けていない。
+不審者情報の取得 API は公開情報を提供するため、現在はアプリケーション独自の認証・認可を設けていない。
 
 ## 実行環境と設定境界
 
@@ -246,9 +254,9 @@ H2 は日常的な動作確認と自動テストを容易にするために使�
 
 ## 現在の主な制約
 
-- 報告登録は LINE の不審者情報メッセージを入口とし、Web 画面からは登録できない。
+- 不審者情報は LINE のメッセージから登録し、Web 画面からは登録できない。
 - 非同期タスクはメモリ上で管理し、プロセス異常終了後の復元は行わない。詳細は[LINE連携仕様](../integrations/line-messaging-api.md#webhookの非同期受付)を参照する。
-- 報告取得 API は全件取得のみで、ページング、期間・地域による絞り込み、並び順の明示指定はない。
+- 不審者情報の取得 API は全件を住所順に返す。呼び出し側からページ、期間、地域、並び順は指定できない。
 - 住所を短縮した候補で取得した座標は、入力された詳細住所そのものを示すとは限らない。採用した候補や座標精度は保存していない。
 - DB スキーマはローカルでは Hibernate の自動更新を使用する。本番 RDS 用の Liquibase 変更履歴は作成済みだが、アプリケーション起動時の自動適用は未設定である。詳細は[スキーマ管理](../development/database.md#現在のスキーマ管理)を参照する。
 - フロントエンドには自動テストがなく、画面の読み込み失敗状態も限定的な扱いである。
@@ -271,12 +279,13 @@ H2 は日常的な動作確認と自動テストを容易にするために使�
 閲覧処理を追う場合は、次の順序で読む。
 
 1. [`../../backend/src/main/java/suspiciouspersonmap/controller/ReportController.java`](../../backend/src/main/java/suspiciouspersonmap/controller/ReportController.java)
-2. [`../../backend/src/main/java/suspiciouspersonmap/dto/ReportDto.java`](../../backend/src/main/java/suspiciouspersonmap/dto/ReportDto.java)
-3. [`../../frontend/src/services/api.js`](../../frontend/src/services/api.js)
-4. [`../../frontend/src/App.jsx`](../../frontend/src/App.jsx)
-5. [`../../frontend/src/components/AddressList.jsx`](../../frontend/src/components/AddressList.jsx)
-6. [`../../frontend/src/components/MapView.jsx`](../../frontend/src/components/MapView.jsx)
-7. [`../../frontend/src/components/ReportDetail.jsx`](../../frontend/src/components/ReportDetail.jsx)
+2. [`../../backend/src/main/java/suspiciouspersonmap/service/ReportService.java`](../../backend/src/main/java/suspiciouspersonmap/service/ReportService.java)
+3. [`../../backend/src/main/java/suspiciouspersonmap/dto/ReportDto.java`](../../backend/src/main/java/suspiciouspersonmap/dto/ReportDto.java)
+4. [`../../frontend/src/services/api.js`](../../frontend/src/services/api.js)
+5. [`../../frontend/src/App.jsx`](../../frontend/src/App.jsx)
+6. [`../../frontend/src/components/AddressList.jsx`](../../frontend/src/components/AddressList.jsx)
+7. [`../../frontend/src/components/MapView.jsx`](../../frontend/src/components/MapView.jsx)
+8. [`../../frontend/src/components/ReportDetail.jsx`](../../frontend/src/components/ReportDetail.jsx)
 
 ## 関連文書
 

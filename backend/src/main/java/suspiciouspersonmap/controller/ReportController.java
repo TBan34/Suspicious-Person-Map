@@ -2,7 +2,7 @@ package suspiciouspersonmap.controller;
 
 import suspiciouspersonmap.dto.ReportDto;
 import suspiciouspersonmap.entity.ReportEntity;
-import suspiciouspersonmap.repository.ReportRepository;
+import suspiciouspersonmap.service.ReportService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,16 +18,16 @@ import java.util.stream.Collectors;
 @RequestMapping("/api/reports")
 @RequiredArgsConstructor
 public class ReportController {
-    private final ReportRepository reportRepository;
+    private final ReportService reportService;
 
     /**
-     * 保存されている不審者情報を画面表示用 DTO として取得する。
+     * 保存されている不審者情報を住所順に取得し、画面表示用 DTO へ変換する。
      *
      * @return 不審者情報 DTO の一覧
      */
     @GetMapping
     public List<ReportDto> getReports() {
-        return reportRepository.findAll().stream()
+        return reportService.findReports().stream()
                 .map(this::convertToDto)
                 .collect(Collectors.toList());
     }
