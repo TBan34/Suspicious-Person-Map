@@ -69,6 +69,14 @@
   color: #888;
 }
 
+.maintenance-page {
+  display: block;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  border: 0;
+}
+
 .sidebar-right {
   width: 320px;
   background-color: #1f1f1f;

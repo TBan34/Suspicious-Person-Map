@@ -7,25 +7,49 @@ import './App.css';
 import logo from './assets/SuspiciousPersonMapLogo.png';
 
 function App() {
-  const [reports, setReports] = useState([]);
+  const [reportState, setReportState] = useState({ status: 'loading' });
   const [selection, setSelection] = useState(null);
-  const [loading, setLoading] = useState(true);
   const selectedReport = selection?.report ?? null;
 
   useEffect(() => {
+    const controller = new AbortController();
+
     const fetchReports = async () => {
       try {
-        const data = await getReports();
-        setReports(data);
+        const reports = await getReports(controller.signal);
+        setReportState({ status: 'ready', reports });
       } catch {
-        console.error('Failed to fetch reports');
-      } finally {
-        setLoading(false);
+        // 画面の破棄や StrictMode の再実行による中断は取得失敗に含めない。
+        if (!controller.signal.aborted) {
+          setReportState({ status: 'maintenance' });
+        }
       }
     };
 
     fetchReports();
+    return () => controller.abort();
   }, []);
+
+  if (reportState.status === 'loading') {
+    return (
+      <div className="loading" role="status">
+        読み込み中...
+      </div>
+    );
+  }
+
+  if (reportState.status === 'maintenance') {
+    // ページ更新時に再び取得を試せるよう、元の URL のまま案内を表示する。
+    return (
+      <iframe
+        className="maintenance-page"
+        src="/maintenance.html"
+        title="不審者マップのメンテナンスのお知らせ"
+      />
+    );
+  }
+
+  const { reports } = reportState;
 
   const handleReportSelect = (report) => {
     // 地図を動かした後に同じ行を選び直しても、ピンの位置へ戻れるようにする。
@@ -46,23 +70,19 @@ function App() {
 
       <main className="app-main">
         <aside className="sidebar-left">
-          <AddressList 
-            reports={reports} 
+          <AddressList
+            reports={reports}
             onSelect={handleReportSelect}
             selectedReport={selectedReport}
           />
         </aside>
 
         <section className="map-section">
-          {loading ? (
-            <div className="loading">読み込み中...</div>
-          ) : (
-            <MapView
-              reports={reports}
-              onMarkerClick={handleMarkerClick}
-              selection={selection}
-            />
-          )}
+          <MapView
+            reports={reports}
+            onMarkerClick={handleMarkerClick}
+            selection={selection}
+          />
         </section>
 
         <aside className="sidebar-right">
