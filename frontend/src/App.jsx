@@ -8,8 +8,9 @@ import logo from './assets/SuspiciousPersonMapLogo.png';
 
 function App() {
   const [reports, setReports] = useState([]);
-  const [selectedReport, setSelectedReport] = useState(null);
+  const [selection, setSelection] = useState(null);
   const [loading, setLoading] = useState(true);
+  const selectedReport = selection?.report ?? null;
 
   useEffect(() => {
     const fetchReports = async () => {
@@ -27,11 +28,12 @@ function App() {
   }, []);
 
   const handleReportSelect = (report) => {
-    setSelectedReport(report);
+    // 地図を動かした後に同じ行を選び直しても、ピンの位置へ戻れるようにする。
+    setSelection({ report, fromListFlg: true });
   };
 
   const handleMarkerClick = (report) => {
-    setSelectedReport(report);
+    setSelection({ report, fromListFlg: false });
   };
 
   return (
@@ -55,10 +57,10 @@ function App() {
           {loading ? (
             <div className="loading">読み込み中...</div>
           ) : (
-            <MapView 
+            <MapView
               reports={reports}
               onMarkerClick={handleMarkerClick}
-              selectedReport={selectedReport}
+              selection={selection}
             />
           )}
         </section>

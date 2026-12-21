@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo } from 'react';
-import { GoogleMap, Marker, useLoadScript } from '@react-google-maps/api';
+import React, { useCallback, useEffect, useMemo } from 'react';
+import { GoogleMap, Marker, useGoogleMap, useLoadScript } from '@react-google-maps/api';
 import './MapView.css';
 
 // 福岡県福岡市の座標（デフォルト表示）
@@ -21,7 +21,27 @@ const mapContainerStyle = {
   height: '100%',
 };
 
-function MapView({ reports, onMarkerClick, selectedReport }) {
+function getReportPosition(report) {
+  if (report.latitude == null || report.longitude == null) return null;
+
+  return { lat: Number(report.latitude), lng: Number(report.longitude) };
+}
+
+// 地図の読み込み中に一覧で選択した場合も、地図が使えるようになってから移動する。
+function PanToSelection({ selection }) {
+  const map = useGoogleMap();
+
+  useEffect(() => {
+    if (!selection?.fromListFlg) return;
+
+    const position = getReportPosition(selection.report);
+    if (position) map.panTo(position);
+  }, [map, selection]);
+
+  return null;
+}
+
+function MapView({ reports, onMarkerClick, selection }) {
   const { isLoaded, loadError } = useLoadScript({
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
   });
@@ -101,20 +121,18 @@ function MapView({ reports, onMarkerClick, selectedReport }) {
         zoom={DEFAULT_ZOOM}
         options={mapOptions}
       >
+        <PanToSelection selection={selection} />
         {reports &&
           reports.map((report) => {
+            const position = getReportPosition(report);
+            if (!position) return null;
 
-            if (report.latitude == null || report.longitude == null) return null;
-
-            const isSelected = selectedReport?.id === report.id;
+            const selectedFlg = selection?.report.id === report.id;
 
             return (
               <Marker
                 key={report.id}
-                position={{
-                  lat: Number(report.latitude),
-                  lng: Number(report.longitude),
-                }}
+                position={position}
                 icon={RED_MARKER_ICON}
                 onClick={() => handleMarkerClick(report)}
                 title={
@@ -122,7 +140,7 @@ function MapView({ reports, onMarkerClick, selectedReport }) {
                     ? `${report.prefecture || ''}${report.municipality || ''} - ${report.description}`
                     : `${report.prefecture || ''}${report.municipality || ''}`
                 }
-                animation={isSelected ? window.google?.maps?.Animation?.BOUNCE : null}
+                animation={selectedFlg ? window.google?.maps?.Animation?.BOUNCE : null}
               />
             );
           })}
