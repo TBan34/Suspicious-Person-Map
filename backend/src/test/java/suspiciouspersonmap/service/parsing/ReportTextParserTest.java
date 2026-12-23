@@ -15,7 +15,7 @@ import java.time.OffsetDateTime;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** 実サンプルにない日時・住所・概要の境界条件を検証する。 */
+/** 日時・住所・概要の境界条件を検証する。 */
 class ReportTextParserTest {
     private static final long EVENT_TIMESTAMP = OffsetDateTime
         .parse("2026-10-25T10:00:00+09:00").toInstant().toEpochMilli();
@@ -119,6 +119,40 @@ class ReportTextParserTest {
             createReportMessage("1月4日午後9時").replace("高宮1丁目11番", address), EVENT_TIMESTAMP);
         assertThat(parsedReport.townArea()).isEqualTo(townArea);
         assertThat(parsedReport.blockAndHouseNumber()).isEqualTo(blockAndHouseNumber);
+    }
+
+    /**
+     * 実例の「中央区西公園１２番」から「西公園」を町域として抽出し、道路上の表現を概要から除くことを確認する。
+     */
+    @Test
+    void parsesNishiKoenAsTownArea() {
+        String description = "通行中の女子中学生が、見知らぬ男から「足つぼマッサージしてるんですけど、"
+            + "ラインかインスタを交換できますか」等と声をかけられる事案が発生しました。"
+            + "男は、年齢２０歳代、やせ型、黒色に金色のメッシュが入った頭髪、茶色の半袖シャツ、"
+            + "茶色の七分丈ズボンを着用し、黒色の自転車に乗車していました。";
+        String message = "２０２５年９月１２日午後４時４５分ころ、中央区西公園１２番付近の道路上において、"
+            + description;
+
+        ParsedReportText parsedReport = parser.parse(message, EVENT_TIMESTAMP);
+
+        assertThat(parsedReport.municipality()).isEqualTo("福岡市中央区");
+        assertThat(parsedReport.townArea()).isEqualTo("西公園");
+        assertThat(parsedReport.blockAndHouseNumber()).isEqualTo("12番");
+        assertThat(parsedReport.description()).isEqualTo(description);
+        assertThat(parsedReport.tags()).containsExactly("不審な声かけ");
+    }
+
+    /**
+     * 刺された被害と刃物を持っていた状況が記されている場合に、暴行と刃物所持を付けることを確認する。
+     */
+    @Test
+    void classifiesAssaultAndBladePossession() {
+        String message = "12月14日午後5時ころ、中央区地行浜2丁目2番の商業施設で、通行人が刺される事件が発生しました。"
+            + "男は刃物らしき物を持って立ち去りました。警察は殺人未遂の疑いで捜査しています。";
+
+        ParsedReportText parsedReport = parser.parse(message, EVENT_TIMESTAMP);
+
+        assertThat(parsedReport.tags()).containsExactlyInAnyOrder("暴行", "刃物所持");
     }
 
     /**

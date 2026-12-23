@@ -44,16 +44,15 @@ public class ReportTagClassifier {
     private static final Pattern ROBBERY_PATTERN = Pattern.compile("強盗");
     // タグ：窃盗。物品を盗む行為を検出する。
     private static final Pattern THEFT_PATTERN = Pattern.compile("窃盗|盗まれ|置引き");
-    // タグ：暴行。殴る、蹴る、液体をかけるなどの行為を検出する。
+    // タグ：暴行。殴る、蹴る、刺す、液体をかけるなどの行為を検出する。
     // 単純な身体接触より具体的な行為として優先する。
     private static final Pattern ASSAULT_PATTERN = Pattern.compile(
-        "暴行|殴られ|殴った|殴る|蹴られ|蹴った|蹴る|体当たり|唾をかけ|液体[^。]{0,12}かけ"
+        "暴行|殴られ|殴った|殴る|蹴られ|蹴った|蹴る|刺される|刺す|体当たり|唾をかけ|液体[^。]{0,12}かけ"
         + "|(?:脇腹|背中|日傘)を叩かれ|名札を引っ張られ"
     );
-    // タグ：刃物所持。合意済みの刃物名と、所持・提示・使用の文脈を検出する。
-    // 「カッターシャツ」は対象外。
+    // タグ：刃物所持。刃物名から次の句点までに所持・提示・使用を示す表現がある場合に検出する。
     private static final Pattern BLADE_POSSESSION_PATTERN = Pattern.compile(
-        "(?:刃物|包丁|ナイフ|カッターナイフ|鎌|斧|日本刀)(?:を|[、 ])[^。]{0,12}"
+        "(?:刃物|包丁|ナイフ|カッターナイフ|鎌|斧|日本刀)[^。]*"
         + "(?:持[つちっ]|所持|手に|取り出|突きつけ|振り回)"
     );
 

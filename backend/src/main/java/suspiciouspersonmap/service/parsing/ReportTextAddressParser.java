@@ -147,7 +147,6 @@ public class ReportTextAddressParser {
      */
     private boolean isInvalidTown(String town) {
         return town.endsWith("駅")
-            || town.contains("公園")
             || town.contains("マンション")
             || town.contains("施設")
             || town.equals("付近")

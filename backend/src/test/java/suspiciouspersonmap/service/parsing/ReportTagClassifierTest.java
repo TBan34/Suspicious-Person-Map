@@ -21,7 +21,8 @@ class ReportTagClassifierTest {
     @ParameterizedTest
     @CsvSource({
         "殺人事件が発生しました。,殺人", "強盗事件が発生しました。,強盗", "自転車が盗まれる事案が発生しました。,窃盗",
-        "女性が男から殴られました。,暴行", "女性が男から腕を掴まれました。,身体接触",
+        "女性が男から殴られました。,暴行", "男が通行人の腕を刺す事件が発生しました。,暴行",
+        "女性が男から腕を掴まれました。,身体接触",
         "女性が男から体を触られそうになりました。,身体接触未遂", "女性が男につきまとわれました。,つきまとい",
         "女性が男に追いかけられました。,追いかけ", "女性が男から「何年生？」と声を掛けられました。,不審な声かけ",
         "男が女性に「殺すぞ」と声をかけました。,威嚇", "男が卑わいな言葉をかけました。,わいせつな言動",
@@ -188,6 +189,28 @@ class ReportTagClassifierTest {
     @ValueSource(strings = {"刃物", "包丁", "ナイフ", "カッターナイフ", "鎌", "斧", "日本刀"})
     void recognizesExplicitBladePossession(String item) {
         assertThat(classifier.classify("男が" + item + "を所持していた。")).containsExactly("刃物所持");
+    }
+
+    /**
+     * 刃物をどう持ち歩いていたか詳しく書かれた文でも、刃物所持を付けることを確認する。
+     */
+    @Test
+    void recognizesBladePossessionAcrossALongDescription() {
+        String description = "男は包丁を布で包み、黒いリュックサックの中に入れて持っていました。";
+        assertThat(classifier.classify(description)).containsExactly("刃物所持");
+    }
+
+    /**
+     * 所持を示す表現が別の文にある場合や、刃物名より先に出る場合は、タグが付かないことを確認する。
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "路上に刃物が落ちていました。近くにいた男はバッグを持っていました。",
+        "男が持っていたのは刃物でした。"
+    })
+    void requiresBladeNameBeforeActionInSameSentence(String description) {
+        ReportException error = assertThrows(ReportException.class, () -> classifier.classify(description));
+        assertThat(error.getErrorType()).isEqualTo(ReportErrorEnum.UNCLASSIFIABLE_TAG);
     }
 
     /**
