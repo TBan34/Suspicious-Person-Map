@@ -99,7 +99,7 @@ class LineControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"missing", "null", "\"1792897200000\"", "1.5", "true", "{}", "9223372036854775808"})
     void rejectsInvalidSignedEventTimestamp(String timestampJson) {
-        expectErrorReply();
+        expectReply();
         String body = timestampJson.equals("missing")
             ? VALID_WEBHOOK_BODY.replace("\"timestamp\": 1792897200000,", "")
             : VALID_WEBHOOK_BODY.replace("1792897200000", timestampJson);
@@ -128,7 +128,7 @@ class LineControllerTest {
     }
 
     /**
-     * ユーザーIDまたは本文が欠落・null・空文字のイベントでは、Geocodingと保存を行わないことを確認する。
+     * ユーザーIDまたは本文が欠落・null・空文字のイベントでは、Geocoding・保存・返信を行わないことを確認する。
      *
      * @param eventJson 登録に必要なユーザーIDまたは本文を持たないイベントJSON
      */
@@ -141,8 +141,11 @@ class LineControllerTest {
         "{\"source\":{\"userId\":\"line-user-id\"},\"message\":{\"text\":null}}",
         "{\"source\":{\"userId\":\"line-user-id\"},\"message\":{\"text\":\"\"}}"
     })
-    void ignoresEventWithoutUserIdOrText(String eventJson) {
-        String body = "{\"events\":[" + eventJson + "]}";
+    void ignoresEventWithoutUserIdOrText(String eventJson) throws Exception {
+        // 返信可能なトークンがあっても、対象外のイベントには返信しない。
+        ObjectNode event = (ObjectNode) new ObjectMapper().readTree(eventJson);
+        event.put("replyToken", "test-reply-token");
+        String body = "{\"events\":[" + event + "]}";
         ReportRepository reportRepository = mock(ReportRepository.class);
         GeocodeService geocodeService = mock(GeocodeService.class);
         LineController controller = createController(new ReportService(
@@ -162,6 +165,7 @@ class LineControllerTest {
     @ParameterizedTest
     @ValueSource(longs = {-1L, Long.MAX_VALUE})
     void passesLongEventTimestampToService(long eventTimestamp) {
+        expectReply();
         String body = VALID_WEBHOOK_BODY.replace("1792897200000", Long.toString(eventTimestamp));
         RecordingReportService reportService = new RecordingReportService();
         LineController controller = createController(reportService);
@@ -178,9 +182,14 @@ class LineControllerTest {
      */
     @Test
     void savesNaturalReportUsingSignedEventTime() throws Exception {
+        expectReply();
         ReportRepository reportRepository = mock(ReportRepository.class);
         when(reportRepository.saveAndFlush(any(ReportEntity.class)))
-            .thenAnswer(invocation -> invocation.getArgument(0));
+            .thenAnswer(invocation -> {
+                ReportEntity report = invocation.getArgument(0);
+                report.setId(1L);
+                return report;
+            });
         GeocodeService geocodeService = mock(GeocodeService.class);
         when(geocodeService.getLatLng(anyString(), anyString(), anyString(), any()))
             .thenReturn(new GeoPoint(33.5, 130.4));
@@ -224,6 +233,7 @@ class LineControllerTest {
      */
     @Test
     void processesWebhookWithValidSignature() {
+        expectReply();
         RecordingReportService reportService = new RecordingReportService();
         LineController controller = createController(reportService);
 
@@ -294,7 +304,7 @@ class LineControllerTest {
      */
     @Test
     void doesNotLogReportExceptionTwice() {
-        expectErrorReply();
+        expectReply();
         GeocodeService geocodeService = mock(GeocodeService.class);
         when(geocodeService.getLatLng(anyString(), anyString(), anyString(), any()))
             .thenThrow(new RuntimeException("Geocoding失敗"));
@@ -409,10 +419,10 @@ class LineControllerTest {
     }
 
     /**
-     * 失敗したイベントの応答トークンへエラー返信が送られることを期待する。
+     * 署名済みイベントの応答トークンを使って登録結果が返信されることを確認する。
      * レスポンス: なし。
      */
-    private void expectErrorReply() {
+    private void expectReply() {
         replyServer.expect(requestTo("https://api.line.me/v2/bot/message/reply"))
             .andExpect(jsonPath("$.replyToken").value("test-reply-token"))
             .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
@@ -458,18 +468,19 @@ class LineControllerTest {
 
         /**
          * Controller から渡されたユーザー ID とメッセージを記録する。
-         * レスポンス: なし。
          *
          * @param userId 登録元の LINE ユーザー ID
          * @param text 不審者情報メッセージ
          * @param eventTimestamp LINEイベント時刻（ミリ秒）
+         * @return テスト用の不審者情報のID
          */
         @Override
-        public void registerReport(String userId, String text, Long eventTimestamp) {
+        public Long registerReport(String userId, String text, Long eventTimestamp) {
             callCount++;
             receivedUserId = userId;
             receivedText = text;
             receivedTimestamp = eventTimestamp;
+            return 1L;
         }
     }
 

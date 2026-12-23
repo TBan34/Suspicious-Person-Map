@@ -20,6 +20,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,10 @@ class LineWebhookProcessingTest {
     private static final String TEST_CHANNEL_SECRET = "test-line-channel-secret";
     // test ProfileでLINE返信の認証に使用するダミーのアクセストークン。
     private static final String TEST_CHANNEL_ACCESS_TOKEN = "test-line-channel-access-token";
+    // コミットが完了したイベントに期待する返信文言。
+    private static final String REGISTRATION_SUCCESS_MESSAGE = "不審者情報の登録に成功しました。";
+    // 登録に失敗したイベントに期待する返信文言。
+    private static final String REGISTRATION_ERROR_MESSAGE = "エラーが発生したため、不審者情報を登録できませんでした。";
     // 既存のControllerテストで登録可能なことを確認している不審者情報。
     private static final String VALID_REPORT_MESSAGE = "2025年9月8日午後6時10分、福岡市中央区天神1丁目1-1付近の路上で、"
         + "女性が男から「何年生？」と声をかけられました。";
@@ -140,6 +145,12 @@ class LineWebhookProcessingTest {
      */
     @Test
     void acceptsWebhookBeforeRegistrationCompletesAndProcessesAnotherWebhook() throws Exception {
+        // 最初の登録を保留するため、別のWebhookへの返信が先に届く。
+        ObjectNode waitingEvent = createEvent("sender-waiting");
+        ObjectNode parallelEvent = createEvent("sender-parallel");
+        expectReply(parallelEvent, REGISTRATION_SUCCESS_MESSAGE);
+        expectReply(waitingEvent, REGISTRATION_SUCCESS_MESSAGE);
+
         CountDownLatch firstRegistrationStarted = new CountDownLatch(1);
         CountDownLatch releaseFirstRegistration = new CountDownLatch(1);
         when(geocodeService.getLatLng(anyString(), anyString(), anyString(), any()))
@@ -153,12 +164,12 @@ class LineWebhookProcessingTest {
         Future<?> firstTask;
         try {
             firstTask = assertTimeoutPreemptively(TEST_WAIT_TIMEOUT,
-                () -> acceptEvents(createEvent("sender-waiting")));
+                () -> acceptEvents(waitingEvent));
             assertThat(firstRegistrationStarted.await(TEST_WAIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
             assertThat(reportRepository.findAll()).isEmpty();
 
             Future<?> secondTask = assertTimeoutPreemptively(TEST_WAIT_TIMEOUT,
-                () -> acceptEvents(createEvent("sender-parallel")));
+                () -> acceptEvents(parallelEvent));
             secondTask.get(TEST_WAIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
             assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
                 .containsExactly("sender-parallel");
@@ -173,11 +184,15 @@ class LineWebhookProcessingTest {
     }
 
     /**
-     * 同じWebhookに含まれる正常イベントをすべて保存することを確認する。
+     * 同じWebhookに含まれる正常イベントをすべて保存し、それぞれに成功を返信することを確認する。
      */
     @Test
     void savesAllValidEvents() throws Exception {
-        processEvents(createEvent("sender-first"), createEvent("sender-second"), createEvent("sender-third"));
+        ObjectNode[] events = {createEvent("sender-first"), createEvent("sender-second"), createEvent("sender-third")};
+        for (ObjectNode event : events) {
+            expectReply(event, REGISTRATION_SUCCESS_MESSAGE);
+        }
+        processEvents(events);
 
         assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
             .containsExactlyInAnyOrder("sender-first", "sender-second", "sender-third");
@@ -185,7 +200,7 @@ class LineWebhookProcessingTest {
     }
 
     /**
-     * 途中のイベントが失敗しても、前後の正常イベントが独立したトランザクションで保存されることを確認する。
+     * 途中のイベントが失敗しても前後の登録と各イベントへの返信を続け、成功ログには保存されたIDだけが残ることを確認する。
      *
      * @param failureType 失敗させるイベントの処理箇所
      * @param expectedStage エラーログに記録される処理段階
@@ -217,11 +232,18 @@ class LineWebhookProcessingTest {
             default -> throw new IllegalArgumentException("未知のテストケースです");
         }
 
-        expectReply(failedEvent, withSuccess("{}", MediaType.APPLICATION_JSON));
-        processEvents(createEvent("sender-before"), failedEvent, createEvent("sender-after"));
+        ObjectNode beforeEvent = createEvent("sender-before");
+        ObjectNode afterEvent = createEvent("sender-after");
+        expectReply(beforeEvent, REGISTRATION_SUCCESS_MESSAGE);
+        expectReply(failedEvent, REGISTRATION_ERROR_MESSAGE);
+        expectReply(afterEvent, REGISTRATION_SUCCESS_MESSAGE);
+        processEvents(beforeEvent, failedEvent, afterEvent);
 
-        assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
+        List<ReportEntity> savedReports = reportRepository.findAll();
+        assertThat(savedReports).extracting(ReportEntity::getUserId)
             .containsExactlyInAnyOrder("sender-before", "sender-after");
+        // flush後にコミットが失敗した場合も、取り消された不審者情報のIDを成功ログに残さない。
+        assertLoggedReportIds(savedReports);
         assertThat(errorEvents()).hasSize(1);
         assertThat(errorEvents().get(0).getFormattedMessage()).contains("stage=" + expectedStage)
             .doesNotContain("sender-before", "sender-failed", "sender-after", "x".repeat(256), "private-test-value");
@@ -235,7 +257,9 @@ class LineWebhookProcessingTest {
      */
     @Test
     void savesValidEventAfterIgnoredEvent() throws Exception {
-        processEvents(objectMapper.createObjectNode(), createEvent("sender-after"));
+        ObjectNode afterEvent = createEvent("sender-after");
+        expectReply(afterEvent, REGISTRATION_SUCCESS_MESSAGE);
+        processEvents(objectMapper.createObjectNode(), afterEvent);
 
         assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
             .containsExactly("sender-after");
@@ -252,8 +276,8 @@ class LineWebhookProcessingTest {
         ObjectNode secondEvent = createEvent("sender-second");
         secondEvent.put("timestamp", "invalid-timestamp");
 
-        expectReply(firstEvent, withSuccess("{}", MediaType.APPLICATION_JSON));
-        expectReply(secondEvent, withSuccess("{}", MediaType.APPLICATION_JSON));
+        expectReply(firstEvent, REGISTRATION_ERROR_MESSAGE);
+        expectReply(secondEvent, REGISTRATION_ERROR_MESSAGE);
         processEvents(firstEvent, secondEvent);
 
         assertThat(reportRepository.findAll()).isEmpty();
@@ -271,11 +295,13 @@ class LineWebhookProcessingTest {
         firstEvent.remove("timestamp");
         ObjectNode secondEvent = createEvent("sender-second");
         secondEvent.remove("timestamp");
-        expectReply(firstEvent, withStatus(HttpStatus.BAD_REQUEST)
+        ObjectNode afterEvent = createEvent("sender-after");
+        expectReply(firstEvent, REGISTRATION_ERROR_MESSAGE, withStatus(HttpStatus.BAD_REQUEST)
             .body(TEST_CHANNEL_ACCESS_TOKEN + " " + firstEvent.path("replyToken").asText()));
-        expectReply(secondEvent, withSuccess("{}", MediaType.APPLICATION_JSON));
+        expectReply(secondEvent, REGISTRATION_ERROR_MESSAGE);
+        expectReply(afterEvent, REGISTRATION_SUCCESS_MESSAGE);
 
-        processEvents(firstEvent, secondEvent, createEvent("sender-after"));
+        processEvents(firstEvent, secondEvent, afterEvent);
 
         assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
             .containsExactly("sender-after");
@@ -289,6 +315,26 @@ class LineWebhookProcessingTest {
     }
 
     /**
+     * 成功返信が失敗しても登録と成功ログを保持し、エラー返信を追加せずに次のイベントを登録・返信することを確認する。
+     */
+    @Test
+    void keepsRegisteredReportAndContinuesAfterSuccessReplyFailure() throws Exception {
+        ObjectNode firstEvent = createEvent("sender-first");
+        ObjectNode secondEvent = createEvent("sender-second");
+        expectReply(firstEvent, REGISTRATION_SUCCESS_MESSAGE, withStatus(HttpStatus.BAD_REQUEST));
+        expectReply(secondEvent, REGISTRATION_SUCCESS_MESSAGE);
+
+        processEvents(firstEvent, secondEvent);
+
+        List<ReportEntity> savedReports = reportRepository.findAll();
+        assertThat(savedReports).extracting(ReportEntity::getUserId)
+            .containsExactlyInAnyOrder("sender-first", "sender-second");
+        assertLoggedReportIds(savedReports);
+        assertThat(errorEvents()).singleElement().satisfies(event ->
+            assertThat(event.getFormattedMessage()).contains("stage=line_reply", "httpStatus=400"));
+    }
+
+    /**
      * 応答トークンが欠落して返信できなくても、エラーを記録して後続イベントを保存することを確認する。
      */
     @Test
@@ -297,7 +343,9 @@ class LineWebhookProcessingTest {
         failedEvent.remove("timestamp");
         failedEvent.remove("replyToken");
 
-        processEvents(failedEvent, createEvent("sender-after"));
+        ObjectNode afterEvent = createEvent("sender-after");
+        expectReply(afterEvent, REGISTRATION_SUCCESS_MESSAGE);
+        processEvents(failedEvent, afterEvent);
 
         assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
             .containsExactly("sender-after");
@@ -308,18 +356,23 @@ class LineWebhookProcessingTest {
     }
 
     /**
-     * グループ投稿でも、失敗したイベントの応答トークンでエラー返信することを確認する。
+     * グループ投稿でも、各イベントの応答トークンで登録の成功・失敗を返信することを確認する。
      */
     @Test
-    void repliesToFailedGroupEvent() throws Exception {
-        ObjectNode event = createEvent("sender-group");
-        ((ObjectNode) event.path("source")).put("type", "group").put("groupId", "test-group-id");
-        event.remove("timestamp");
-        expectReply(event, withSuccess("{}", MediaType.APPLICATION_JSON));
+    void repliesToGroupEvents() throws Exception {
+        ObjectNode validEvent = createEvent("sender-valid");
+        ObjectNode failedEvent = createEvent("sender-failed");
+        for (ObjectNode event : List.of(validEvent, failedEvent)) {
+            ((ObjectNode) event.path("source")).put("type", "group").put("groupId", "test-group-id");
+        }
+        failedEvent.remove("timestamp");
+        expectReply(validEvent, REGISTRATION_SUCCESS_MESSAGE);
+        expectReply(failedEvent, REGISTRATION_ERROR_MESSAGE);
 
-        processEvents(event);
+        processEvents(validEvent, failedEvent);
 
-        assertThat(reportRepository.findAll()).isEmpty();
+        assertThat(reportRepository.findAll()).extracting(ReportEntity::getUserId)
+            .containsExactly("sender-valid");
         assertThat(errorEvents()).hasSize(1);
     }
 
@@ -340,16 +393,29 @@ class LineWebhookProcessingTest {
     }
 
     /**
-     * 指定イベントにだけ返信が送られることを期待し、LINE APIの応答を差し替える。
+     * 指定イベントへの返信をLINE APIが受け付ける場合の検証を準備する。
      * レスポンス: なし。
      *
      * @param event 返信対象のイベント
+     * @param expectedText 登録結果に対応する返信文言
+     */
+    private void expectReply(JsonNode event, String expectedText) {
+        expectReply(event, expectedText, withSuccess("{}", MediaType.APPLICATION_JSON));
+    }
+
+    /**
+     * 登録トランザクションの外で送信される返信の宛先と文言を検証し、LINE APIの応答を差し替える。
+     * レスポンス: なし。
+     *
+     * @param event 返信対象のイベント
+     * @param expectedText 登録結果に対応する返信文言
      * @param responseCreator LINE APIの応答または通信障害の再現方法
      */
-    private void expectReply(JsonNode event, ResponseCreator responseCreator) {
+    private void expectReply(JsonNode event, String expectedText, ResponseCreator responseCreator) {
         replyServer.expect(requestTo("https://api.line.me/v2/bot/message/reply"))
             .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TEST_CHANNEL_ACCESS_TOKEN))
             .andExpect(jsonPath("$.replyToken").value(event.path("replyToken").asText()))
+            .andExpect(jsonPath("$.messages[0].text").value(expectedText))
             .andExpect(request -> assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse())
             .andRespond(responseCreator);
     }
@@ -413,6 +479,23 @@ class LineWebhookProcessingTest {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(TEST_CHANNEL_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         return Base64.getEncoder().encodeToString(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /**
+     * 登録成功のINFOログに残ったIDと、コミット後にDBから取得した不審者情報のIDを照合する。
+     * レスポンス: なし。
+     *
+     * @param savedReports 保存済みの不審者情報
+     */
+    private void assertLoggedReportIds(List<ReportEntity> savedReports) {
+        List<String> loggedIds = logAppender.list.stream()
+            .filter(event -> event.getLevel() == Level.INFO)
+            .map(ILoggingEvent::getFormattedMessage)
+            .filter(message -> message.contains("reportId="))
+            .map(message -> StringUtils.substringAfter(message, "reportId="))
+            .toList();
+        assertThat(loggedIds).containsExactlyInAnyOrderElementsOf(
+            savedReports.stream().map(report -> report.getId().toString()).toList());
     }
 
     /**

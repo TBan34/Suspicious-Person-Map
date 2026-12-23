@@ -38,20 +38,20 @@ public class ReportService {
 
     /**
      * LINE から受信した不審者情報を検証・変換し、座標とともにデータベースへ登録する。
-     * レスポンス: なし。
      *
      * @param userId 登録元の LINE ユーザー ID
      * @param text 不審者情報テキスト
      * @param eventTimestamp LINEイベント時刻（ミリ秒）
+     * @return 登録した不審者情報のID
      */
     @Transactional
-    public void registerReport(String userId, String text, Long eventTimestamp) {
+    public Long registerReport(String userId, String text, Long eventTimestamp) {
         try {
             validateInput(userId, text);
             ParsedReportText parsedReportText = reportTextParser.parse(text, eventTimestamp);
             GeoPoint location = geocode(parsedReportText);
             ReportEntity report = createReport(userId, parsedReportText, location);
-            saveReport(report);
+            return saveReport(report);
         } catch (ReportException e) {
             logProcessingFailure(e);
             throw e;
@@ -200,15 +200,14 @@ public class ReportService {
 
     /**
      * 不審者情報 Entity をデータベースへ即時保存する。
-     * レスポンス: なし。
      *
      * @param report 保存対象の不審者情報 Entity
+     * @return データベースが採番した不審者情報のID
      */
-    private void saveReport(ReportEntity report) {
+    private Long saveReport(ReportEntity report) {
         try {
             // DB例外をこの処理段階で捕捉するため、即時にflushする。
-            ReportEntity saved = reportRepository.saveAndFlush(report);
-            log.info("不審者情報の登録に成功しました。reportId={}", saved.getId());
+            return reportRepository.saveAndFlush(report).getId();
         } catch (Exception e) {
             throw new ReportException(
                 ReportErrorEnum.DATABASE_SAVE_FAILED,

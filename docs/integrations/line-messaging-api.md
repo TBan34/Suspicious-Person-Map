@@ -14,7 +14,7 @@ flowchart LR
     ngrok -->|localhost:8080| backend[Spring Boot]
     backend --> webhookService[LineWebhookService]
     webhookService -->|別スレッド| service[ReportService]
-    webhookService -->|登録失敗時| replyService[LineReplyService]
+    webhookService -->|登録結果| replyService[LineReplyService]
     replyService -->|応答メッセージAPI| line
     service --> geocoding[Google Geocoding API]
     service --> db[(H2 / PostgreSQL)]
@@ -29,7 +29,7 @@ flowchart LR
 | Webhook JSON の解析    | Jackson の `JsonNode`                           |
 | 非同期受付・イベント処理 | `LineWebhookService`                          |
 | メッセージ解析・保存   | `ReportService`                                 |
-| 登録失敗時のLINE返信   | `LineReplyService`                              |
+| 登録結果のLINE返信     | `LineReplyService`                              |
 | 接続検証で使用した経路 | ngrok から Spring Boot の `8080` 番ポートへ転送 |
 
 Controller は Webhook の HTTP 入出力、署名検証の呼び出し、JSON解析とイベントの取り出しを担当し、`LineWebhookService`へ処理を引き渡す。`LineWebhookService` はイベントを別スレッドで順に処理し、各イベントからユーザー ID、メッセージ本文、イベントの`timestamp`（UTCの1970年1月1日を起点とするUnix時間のミリ秒値）を抽出して `ReportService` へ渡す。ユーザー IDまたは本文がnull・空文字のイベントは処理しない。`timestamp`自体にタイムゾーンは含まれないため、日時解析では`Asia/Tokyo`を明示して日本標準時へ変換する。解析は`service.parsing`配下のコンポーネントが担当し、`ReportService`は解析、Geocoding、データベース保存を調整する。
@@ -100,7 +100,7 @@ Controller は Webhook の HTTP 入出力、署名検証の呼び出し、JSON�
 1. `LineController`が未加工本文の署名を検証し、JSONを解析する。
 2. イベント配列を`LineWebhookService`へ引き渡し、タスクの受付後、登録・返信の完了を待たずに`OK`のHTTP 200を返す。
 3. 別スレッドで登録処理を実行する。別々のWebhookは並行して処理できる。
-4. 登録が失敗したイベントには、その登録トランザクションが終了してからLINE返信を試みる。
+4. 対象イベントごとに、登録トランザクションの外で登録結果のLINE返信を試みる。
 
 `LineWebhookService`は、Spring Bootが自動構成する`applicationTaskExecutor`へWebhook一つを一つのタスクとして渡す。Java 17ではスレッドプールで実行され、このアプリケーション独自のスレッド数や待ち行列の上限は設定していない。実行基盤の詳細は[Spring Bootの公式説明](https://docs.spring.io/spring-boot/3.5/reference/features/task-execution-and-scheduling.html)を参照する。
 
@@ -118,19 +118,20 @@ LINEはWebhookへのHTTP応答が2秒以内に返らない場合を`request_time
 - イベント時刻の検証、解析、Geocoding、DB保存で失敗しても、後続イベントを処理する。
 - `ReportService`のトランザクションはイベントごとに完了する。他のイベントの失敗によって成功分を取り消さず、DB保存失敗後も別のトランザクションで次のイベントを処理する。
 - `LineWebhookService`は`ReportService`のトランザクションの外側で登録失敗を捕捉する。記録済みの`ReportException`は再記録せず、それ以外の例外（トランザクション境界の例外など）は処理段階と例外クラス名だけをERRORログへ記録する。
-- 登録失敗時はそのイベントの`replyToken`で固定文言の返信を試みる。返信APIの失敗や応答トークン欠落は`stage=line_reply`へ記録し、後続イベントを処理する。
+- 各イベントの`replyToken`で登録結果を返信する。返信APIの失敗や応答トークン欠落は`stage=line_reply`へ記録し、後続イベントを処理する。成功返信が失敗しても登録は取り消さず、エラー返信も追加しない。
 
 複数イベントの保存・失敗後の継続・成功分の保持・返信は、`LineWebhookProcessingTest`で実際のSpringトランザクションとインメモリH2を使用して検証する。外部GeocodingとLINE返信APIの通信境界を差し替え、実際のスレッドプールで処理する。返信が登録トランザクションの外で行われることに加え、登録待機中もHTTP 200が返ることと、別Webhookを並行して保存できることを確認する。
 
-## LINEエラー返信の通信部品
+## LINEでの登録結果の返信
 
-`LineReplyService.replyRegistrationError(replyToken)`は、受け取った応答トークンを使い、次の固定文言をLINE応答メッセージAPIへ送信する。
+`LineWebhookService`は、DBのコミットが完了して`ReportService.registerReport()`から不審者情報のIDを受け取ると、そのIDを`reportId`としてINFOログに記録してから成功返信を依頼する。返信に失敗しても登録成功の記録は残る。
 
-```text
-エラーが発生したため、不審者情報を登録できませんでした。
-```
+イベント時刻の検証、入力検証、メッセージ解析、Geocoding、Entity生成、DB保存、コミットのいずれかで例外を捕捉した場合は、登録成功のログを出力せずにエラー返信を依頼する。ユーザーIDまたは本文がnull・空文字の対象外イベントには返信しない。
 
-入力検証、イベント時刻検証、メッセージ解析、Geocoding、Entity生成、DB保存などの登録処理で例外を捕捉した場合に、`LineWebhookService`が呼び出す。成功時や、ユーザーID・本文がnull・空文字の対象外イベントには返信しない。
+| 登録結果 | `LineReplyService`のメソッド | 返信文言 |
+| --- | --- | --- |
+| 成功 | `replyRegistrationSuccess(replyToken)` | 不審者情報の登録に成功しました。 |
+| 失敗 | `replyRegistrationError(replyToken)` | エラーが発生したため、不審者情報を登録できませんでした。 |
 
 応答トークンは原則としてWebhook受信後1分以内に使用する必要がある。待ち行列や同じWebhook内の先行イベントの処理も、この時間を消費する。非同期化によってトークンの期限が延びるわけではなく、期限切れなどで返信できなかった場合は`stage=line_reply`へ記録する。[LINE公式仕様](https://developers.line.biz/ja/reference/messaging-api/nojs/#send-reply-message)を参照する。
 
@@ -169,7 +170,7 @@ LINEはWebhookへのHTTP応答が2秒以内に返らない場合を`request_time
 2. ngrok で `8080` 番ポートを公開する。
 3. LINE Developers に ngrok の HTTPS URL を設定する。
 
-起動前に[セットアップ手順](../development/setup.md#2-ローカル設定を作成する)のチャネルアクセストークンを設定する。正常な文章を送信して保存だけが行われることを確認し、次に既存仕様で解析を拒否する文章（不存在日を含む文章など）を送信して、固定文言のエラー返信、DB未登録、WebhookへのHTTP 200を確認する。グループ投稿でも返信先は投稿されたトークとなる。実LINE環境での確認は自動テストには含めない。
+起動前に[セットアップ手順](../development/setup.md#2-ローカル設定を作成する)のチャネルアクセストークンを設定する。正常な文章を送信してDB保存と成功返信を確認し、次に既存仕様で解析を拒否する文章（不存在日を含む文章など）を送信して、固定文言のエラー返信、DB未登録、WebhookへのHTTP 200を確認する。グループ投稿でも返信先は投稿されたトークとなる。実LINE環境での確認は自動テストには含めない。
 
 ```bash
 cd backend
@@ -236,7 +237,9 @@ ReportService でメッセージを解析
     ↓
 Geocoding
     ↓
-データベースへ保存
+データベースへ保存・コミット
+    ↓
+LineWebhookService から LineReplyService を呼び出して登録成功を返信
 ```
 
 明示的な Controller にしたことで、URL のマッピング、署名検証、JSON の解析箇所をアプリケーションコード上で確認できる。署名検証は、受信した本文を解析・整形する前に実行する。

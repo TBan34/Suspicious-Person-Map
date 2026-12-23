@@ -62,7 +62,7 @@ local.postgres.datasource.password=YOUR_DATABASE_PASSWORD
 
 ローカル Profile はこのファイルを Spring Boot 起動時に読み込む。同じ項目を環境変数で指定した場合は環境変数が優先される。対応する環境変数と Profile ごとの設定は [`database.md`](database.md) を参照する。
 
-LINEのチャネルシークレットはWebhookの署名検証、チャネルアクセストークンは登録失敗時の返信API認証に使用する。両方とも必須であり、アクセストークンが未設定・空の場合は起動できない。対象のMessaging APIチャネルで発行した値を使用し、Git管理対象ファイルやログには記載しない。実際の返信確認は[LINE連携手順](../integrations/line-messaging-api.md#ローカル接続手順)を参照する。
+LINEのチャネルシークレットはWebhookの署名検証、チャネルアクセストークンは登録結果を返信する際のAPI認証に使用する。両方とも必須であり、アクセストークンが未設定・空の場合は起動できない。対象のMessaging APIチャネルで発行した値を使用し、Git管理対象ファイルやログには記載しない。実際の返信確認は[LINE連携手順](../integrations/line-messaging-api.md#ローカル接続手順)を参照する。
 
 ### フロントエンド
 

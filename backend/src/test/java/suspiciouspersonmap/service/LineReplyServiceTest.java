@@ -89,10 +89,38 @@ class LineReplyServiceTest {
     }
 
     /**
-     * 認証ヘッダーとJSON本文で合意済みの固定文言を送り、API成功を返すことを確認する。
+     * 登録成功の文言を認証付きで送信し、LINE APIが受け付けた場合にtrueを返すことを確認する。
+     */
+    @Test
+    void sendsRegistrationSuccessWithAuthentication() {
+        expectReply("不審者情報の登録に成功しました。");
+
+        assertThat(lineReplyService.replyRegistrationSuccess(TEST_REPLY_TOKEN)).isTrue();
+        assertThat(errorEvents()).isEmpty();
+        assertThat(logAppender.list).isNotEmpty();
+        assertNoSensitiveLogs();
+    }
+
+    /**
+     * 登録失敗の文言を認証付きで送信し、LINE APIが受け付けた場合にtrueを返すことを確認する。
      */
     @Test
     void sendsRegistrationErrorWithAuthentication() {
+        expectReply("エラーが発生したため、不審者情報を登録できませんでした。");
+
+        assertThat(lineReplyService.replyRegistrationError(TEST_REPLY_TOKEN)).isTrue();
+        assertThat(errorEvents()).isEmpty();
+        assertThat(logAppender.list).isNotEmpty();
+        assertNoSensitiveLogs();
+    }
+
+    /**
+     * LINE返信の認証ヘッダーとJSON本文を検証し、送信要求の受付成功を再現する。
+     * レスポンス: なし。
+     *
+     * @param expectedText 登録結果に対応する返信文言
+     */
+    private void expectReply(String expectedText) {
         mockServer.expect(requestTo(REPLY_ENDPOINT))
             .andExpect(method(HttpMethod.POST))
             .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer " + TEST_ACCESS_TOKEN))
@@ -101,16 +129,11 @@ class LineReplyServiceTest {
                 {
                   "replyToken": "test-reply-token",
                   "messages": [
-                    {"type": "text", "text": "エラーが発生したため、不審者情報を登録できませんでした。"}
+                    {"type": "text", "text": "%s"}
                   ]
                 }
-                """))
+                """.formatted(expectedText)))
             .andRespond(withSuccess("{\"sentMessages\":[{\"id\":\"test-message-id\"}]}", MediaType.APPLICATION_JSON));
-
-        assertThat(lineReplyService.replyRegistrationError(TEST_REPLY_TOKEN)).isTrue();
-        assertThat(errorEvents()).isEmpty();
-        assertThat(logAppender.list).isNotEmpty();
-        assertNoSensitiveLogs();
     }
 
     /**

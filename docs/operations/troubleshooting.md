@@ -58,7 +58,7 @@ Spring Boot（local-h2）→ ngrok
 
 `stage=report_message_transformation`のERRORログには`error`（種別）、`item`（項目）、`reason`（安全な原因）が出る。`item=eventTimestamp`なら発生日時の文面ではなくWebhookイベントの時刻を確認する。拒否条件は[LINE連携仕様](../integrations/line-messaging-api.md#メッセージ解析)を参照する。解析失敗時はGeocodingと保存を行わず、送信元のLINEトークへ固定文言のエラー返信を試みる。
 
-イベントを含むWebhookのHTTP 200は非同期タスクの受付を意味し、登録や返信の完了を待たずに返る。登録エラーはその処理段階のログ、返信エラーは`stage=line_reply`のログを確認する。返信の`httpStatus=401`ではアクセストークンの設定元、`reason=missing_reply_token`では返信可能なイベントかを確認する。認証情報や応答トークンの値をログへ出力して調査しない。設定方法は[LINE連携仕様](../integrations/line-messaging-api.md#lineエラー返信の通信部品)を参照する。
+イベントを含むWebhookのHTTP 200は非同期タスクの受付を意味し、登録や返信の完了を待たずに返る。登録エラーはその処理段階のログ、返信エラーは`stage=line_reply`のログを確認する。返信の`httpStatus=401`ではアクセストークンの設定元、`reason=missing_reply_token`では返信可能なイベントかを確認する。認証情報や応答トークンの値をログへ出力して調査しない。設定方法は[LINE連携仕様](../integrations/line-messaging-api.md#lineでの登録結果の返信)を参照する。
 
 `stage=webhook_task_submission`とHTTP 500が出た場合は、実行基盤がタスクを受け付けていない。アプリケーションが終了処理中でないかなど、スレッドプールの状態を確認する。非同期受付の動作と制約は[LINE連携仕様](../integrations/line-messaging-api.md#webhookの非同期受付)を参照する。
 

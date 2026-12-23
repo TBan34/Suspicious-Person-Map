@@ -19,7 +19,7 @@
 - 保存済みの不審者情報を画面表示用 DTO として提供する
 - 不審者情報を情報一覧、Google Maps のマーカー、詳細欄へ表示する
 
-登録失敗時は送信元のLINEトークへ固定文言のエラー返信を試みる。ユーザー管理、不審者情報の更新・削除、管理画面、その他の通知、公開環境へのデプロイは現在の実装範囲に含まれない。本番データベースはAmazon RDS for PostgreSQLを対象とし、スキーマ管理の状況は[データベース環境と運用](../development/database.md#現在のスキーマ管理)を参照する。
+登録の成功・失敗に応じて、送信元のLINEトークへ固定文言の返信を試みる。ユーザー管理、不審者情報の更新・削除、管理画面、その他の通知、公開環境へのデプロイは現在の実装範囲に含まれない。本番データベースはAmazon RDS for PostgreSQLを対象とし、スキーマ管理の状況は[データベース環境と運用](../development/database.md#現在のスキーマ管理)を参照する。
 
 ## システムコンテキスト
 
@@ -36,7 +36,7 @@ flowchart LR
 
     reporter -->|不審者情報の文章を送信| line
     line -->|署名付き HTTPS Webhook| backend
-    backend -->|登録失敗時のエラー返信| line
+    backend -->|登録結果の返信| line
     backend -->|住所候補を送信| geocoding
     geocoding -->|緯度・経度| backend
     backend -->|不審者情報を保存・取得| database
@@ -82,7 +82,7 @@ flowchart LR
     lineController --> signature
     lineController --> webhookService
     webhookService -->|別スレッド| reportService
-    webhookService -->|登録失敗時| replyService
+    webhookService -->|登録結果| replyService
     replyService -->|HTTPS| line[LINE Messaging API]
     reportService --> parser
     parser --> normalizer
@@ -100,8 +100,8 @@ flowchart LR
 | --- | --- |
 | `LineController` | `POST /line/callback` を受信し、署名検証・JSON解析後に非同期処理を受け付け、登録・返信の完了を待たずにHTTP応答を返す |
 | `LineWebhookSignatureVerifier` | 未加工のリクエスト本文と `X-Line-Signature` をチャネルシークレットで検証する |
-| `LineWebhookService` | Webhookを一つのタスクとして実行基盤へ引き渡し、別スレッドでイベントを順に処理する。登録トランザクションの外で失敗を捕捉してLINE返信を呼び出す |
-| `LineReplyService` | 応答トークンを使い、固定文言の登録エラーを送信元のLINEトークへ返信する |
+| `LineWebhookService` | Webhookを一つのタスクとして実行基盤へ引き渡し、別スレッドでイベントを順に処理する。登録トランザクションの外で、登録結果に応じてLINE返信を呼び出す |
+| `LineReplyService` | 応答トークンを使い、登録結果を固定文言で送信元のLINEトークへ返信する |
 | `ReportService` | 不審者情報の検証から保存までを一つのトランザクションで行い、取得時は住所順に並べる |
 | `ReportAddressOrder` | 市区町村、町域名、丁目、番地、ID の順に比較し、不審者情報を並べ替える |
 | `ReportTextParser` | テキストから日時・住所・概要・正規タグを外部APIなしで検証・抽出する |
@@ -111,7 +111,7 @@ flowchart LR
 | `ReportRepository` | Spring Data JPA を介して `reports` テーブルを読み書きする |
 | `ReportController` | `GET /api/reports` で `ReportService` の取得結果を画面表示用 `ReportDto` に変換して返す |
 
-LINE返信の入出力・アクセストークンの設定・通信失敗時の扱いは[LINE連携仕様](../integrations/line-messaging-api.md#lineエラー返信の通信部品)を参照する。
+LINE返信の入出力・アクセストークンの設定・通信失敗時の扱いは[LINE連携仕様](../integrations/line-messaging-api.md#lineでの登録結果の返信)を参照する。
 
 ### フロントエンド
 
@@ -138,6 +138,7 @@ sequenceDiagram
     participant Controller as LineController
     participant Verifier as 署名検証
     participant WebhookService as LineWebhookService
+    participant ReplyService as LineReplyService
     participant Service as ReportService
     participant Geocode as GeocodeService
     participant Generator as GeocodingAddressCandidateGenerator
@@ -154,7 +155,7 @@ sequenceDiagram
         par HTTP応答
             WebhookService-->>Controller: タスク受付完了
             Controller-->>LINE: 200 OK（登録完了を待たない）
-        and 別スレッドでの登録
+        and 別スレッドでの登録・返信
             WebhookService->>WebhookService: 項目取得・イベント時刻検証
             WebhookService->>Service: ユーザー ID・テキスト・イベント時刻
             Service->>Service: 検証・項目抽出・日時変換・住所正規化
@@ -167,7 +168,9 @@ sequenceDiagram
             end
             Geocode-->>Service: 採用した座標
             Service->>DB: 不審者情報と採用した座標を保存
-            Service-->>WebhookService: 登録完了
+            Service-->>WebhookService: コミット完了
+            WebhookService->>ReplyService: 登録成功の返信を依頼
+            ReplyService->>LINE: 応答トークンと成功メッセージを送信
         end
     end
 ```
@@ -279,6 +282,7 @@ H2 は日常的な動作確認と自動テストを容易にするために使�
 6. [`../../backend/src/main/java/suspiciouspersonmap/service/GeocodingAddressCandidateGenerator.java`](../../backend/src/main/java/suspiciouspersonmap/service/GeocodingAddressCandidateGenerator.java)
 7. [`../../backend/src/main/java/suspiciouspersonmap/service/GeocodeService.java`](../../backend/src/main/java/suspiciouspersonmap/service/GeocodeService.java)
 8. [`../../backend/src/main/java/suspiciouspersonmap/entity/ReportEntity.java`](../../backend/src/main/java/suspiciouspersonmap/entity/ReportEntity.java)
+9. [`../../backend/src/main/java/suspiciouspersonmap/service/LineReplyService.java`](../../backend/src/main/java/suspiciouspersonmap/service/LineReplyService.java)
 
 閲覧処理を追う場合は、次の順序で読む。
 
