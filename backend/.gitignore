@@ -7,7 +7,7 @@ target/
 # ローカル開発用の実値を含む Spring Boot 設定
 config/application-local-secrets.properties
 
-# ファイル型 H2 のローカルデータ
+# ローカルのDBバックアップと旧DBファイル
 .local-data/
 
 # レベル別の実行ログと圧縮済みの過去ログ

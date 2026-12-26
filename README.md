@@ -36,7 +36,7 @@ LINE から受信したメッセージをアプリケーションへ取り込む
 flowchart LR
     line[LINE Messaging API] -->|Webhook| backend[Spring Boot]
     backend -->|住所から座標を取得| geocoding[Google Geocoding API]
-    backend <--> db[(H2 / PostgreSQL)]
+    backend <--> db[(PostgreSQL)]
     frontend[React] -->|REST API| backend
     frontend -->|地図を表示| maps[Google Maps JavaScript API]
 ```
@@ -47,7 +47,7 @@ flowchart LR
 | ---------------- | ------------------------------------------------------------- |
 | フロントエンド   | React 19、Vite 7、JavaScript、CSS、Google Maps JavaScript API |
 | バックエンド     | Java 17、Spring Boot 3.5、Spring Data JPA                     |
-| データベース     | PostgreSQL、H2（ローカル・自動テスト）                        |
+| データベース     | PostgreSQL（ローカル・本番）、H2（自動テスト専用）            |
 | 外部連携         | LINE Messaging API、Google Geocoding API                      |
 | ビルド・品質管理 | Maven Wrapper、npm、ESLint                                    |
 
@@ -66,7 +66,7 @@ flowchart LR
 
 - [`docs/architecture/system-overview.md`](docs/architecture/system-overview.md): システム構成、コンポーネントの責務、登録・閲覧データフロー
 - [`docs/development/setup.md`](docs/development/setup.md): 必要なソフトウェア、ローカル設定、起動方法、変更後の検証手順
-- [`docs/development/database.md`](docs/development/database.md): DB Profile、H2、Docker PostgreSQL、本番用設定の現状
+- [`docs/development/database.md`](docs/development/database.md): DB Profile、Docker PostgreSQL の起動手順、自動テストと本番用設定
 - [`docs/development/configuration-management.md`](docs/development/configuration-management.md): 環境別設定、秘密情報、Git 管理区分の方針
 - [`docs/integrations/line-messaging-api.md`](docs/integrations/line-messaging-api.md): LINE Webhook の構成、開発手順、セキュリティ方針
 - [`docs/integrations/google-maps.md`](docs/integrations/google-maps.md): Google Maps・Geocoding 連携の設計、実装、精度上の制約

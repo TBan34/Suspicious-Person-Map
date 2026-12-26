@@ -19,7 +19,7 @@ LINE から受信した不審者情報を住所解析・Geocoding して保存�
 
 - `frontend/`: React 19、Vite、JavaScript、Google Maps
 - `backend/`: Java 17、Spring Boot 3.5、Spring Data JPA
-- データベース: PostgreSQL（互換性確認・本番）、H2（local-h2 Profile のローカル検証・test Profile の自動テスト）
+- データベース: PostgreSQL（ローカル動作確認・本番）、インメモリ H2（自動テスト専用）
 - 外部連携: LINE Messaging API、Google Geocoding API
 - 主なデータフロー: LINE Webhook → メッセージ解析 → Geocoding → DB 保存 → REST API → 地図表示
 
@@ -169,6 +169,10 @@ npm run build
 ```
 
 ### バックエンド
+
+ローカルの動作確認はすべて `local-postgres` Profile で行う。PostgreSQL が停止中の場合は、別の DB に切り替えず、[起動状況を確認する](docs/development/database.md#local-postgres)。
+
+自動テストは開発用 PostgreSQL から隔離したインメモリ H2 で実行する。
 
 ```bash
 cd backend

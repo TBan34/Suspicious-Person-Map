@@ -56,7 +56,7 @@ class LoggingConfigurationTest {
      * @param profile 検証対象の運用Profile
      */
     @ParameterizedTest
-    @ValueSource(strings = {"local-h2", "local-postgres", "prod"})
+    @ValueSource(strings = {"local-postgres", "prod"})
     void separatesLevelsWithoutDuplication(String profile) throws Exception {
         Logger logger = configureLogging(profile);
         logger.setLevel(Level.DEBUG);

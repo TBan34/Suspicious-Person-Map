@@ -4,7 +4,7 @@
 
 設定の正本は [`../../backend/src/main/resources/logback-spring.xml`](../../backend/src/main/resources/logback-spring.xml) である。Spring Boot起動時に読み込み、標準出力へのログを維持したまま、INFO・WARN・ERRORをそれぞれ別ファイルへUTF-8で保存する。
 
-`local-h2`・`local-postgres`・`prod` を含む、`test` Profileが有効でない起動でファイル出力する。`test` が有効な場合は標準出力だけを使用し、通常運用のログファイルの作成、ローテーション、過去ログの削除は行わない。
+`local-postgres`・`prod` を含む、`test` Profileが有効でない起動でファイル出力する。`test` が有効な場合は標準出力だけを使用し、通常運用のログファイルの作成、ローテーション、過去ログの削除は行わない。
 
 既定の保存先は、プロセスの起動ディレクトリを基準とする `./logs/` である。セットアップ手順どおり `backend/` から起動すると、`backend/logs/` に保存される。保存先ディレクトリはLogbackが作成するため、実行ユーザーに作成・書き込み権限が必要である。
 
@@ -51,7 +51,7 @@ INFO・WARNは30日、ERRORは90日を上限に過去ログを保持する。た
 
 ```bash
 cd backend
-LOGGING_FILE_PATH=/tmp/suspicious-person-map-logs SPRING_PROFILES_ACTIVE=local-h2 ./mvnw spring-boot:run
+LOGGING_FILE_PATH=/tmp/suspicious-person-map-logs SPRING_PROFILES_ACTIVE=local-postgres ./mvnw spring-boot:run
 ```
 
 この例の `/tmp/` は一時的な動作確認用である。本番の保存先は、デプロイ先の書き込み権限と永続化方式に合わせて指定する。コンテナを使う場合は再作成後も残る領域を割り当て、複数プロセスで起動する場合は保存先をプロセスごとに分ける。本番の具体的な運用基盤・保存先は、この設定追加によって決定するものではない。

@@ -18,6 +18,16 @@
 
 認証情報、Webhook のリクエスト本文、署名、LINE ユーザー ID はログや共有資料へ出力しない。住所、座標、発生日時、タグ、概要は公開対象の不審者情報であり、調査に必要な場合はログや共有資料で扱ってよい。
 
+## ローカルの画面で不審者情報が 0 件になる
+
+1. [PostgreSQL の起動状況](../development/database.md#local-postgres)と、Spring Boot の起動ログで有効な Profile が `local-postgres` であることを確認する。DB を後から起動しても、稼働中のバックエンドの接続先は切り替わらない。
+2. 下記のコマンドで `reports` の件数を確認し、[取得 API](../development/setup.md#5-バックエンドを起動する) の配列の件数と比較する。
+3. 件数が異なる場合は `LOCAL_DB_URL` と `local.postgres.datasource.url` の接続先を確認する。設定を修正した場合はバックエンドを再起動する。API が正しい件数を返したら画面を再読み込みする。
+
+```bash
+docker exec local-postgres psql -U postgres -d personal_develop_db -c 'SELECT count(*) FROM reports;'
+```
+
 ## LINE Webhook
 
 `LineController` は JSON 解析と保存処理の前に LINE Webhook の署名を検証する。署名がない、または一致しないリクエストは `400 Bad Request` で拒否する。
@@ -33,16 +43,10 @@ ngrok
     ↓ localhost:8080
 Spring Boot
     ↓
-H2 または PostgreSQL
+PostgreSQL
 ```
 
-通常のローカル確認では `local-h2` Profileを使用するため、Spring Bootより前にデータベースを起動する必要はない。
-
-```text
-Spring Boot（local-h2）→ ngrok
-```
-
-`local-postgres` Profileを使う場合だけ、PostgreSQLコンテナをSpring Bootより先に起動する。
+ローカルでは PostgreSQL コンテナ、Spring Boot（`local-postgres`）、ngrok の順に起動する。
 
 ### 症状別の確認方法
 
@@ -52,7 +56,7 @@ Spring Boot（local-h2）→ ngrok
 | LINE Developers の検証が `502 Bad Gateway` になる | ngrok の転送先で Spring Boot が応答していない             | Spring Boot が `8080` 番ポートで起動しているか、起動時のログにエラーがないか確認する | Spring Boot が正常に起動してから ngrok を起動する                           |
 | LINE Developers の検証が `400 Bad Request` になる | チャネルシークレットが対象チャネルと異なる、再発行後の値を反映していない、または本文が到達前に変更された | LINE Developers の対象チャネル、ローカル設定、プロキシの転送設定を確認する | 現在のチャネルシークレットを設定して Spring Boot を再起動し、本文を変更する処理を外す |
 | Webhook がアプリケーションへ届かない              | ngrok が React の `5173` 番ポートへ転送している           | `ngrok http` の対象ポートを確認する                                                  | Webhook を受信する Spring Boot の `8080` 番ポートを公開する                |
-| Spring Boot が起動しない                          | Profile未指定、ローカル実値の不足、または選択したDBへ接続できない | `SPRING_PROFILES_ACTIVE`、`config/application-local-secrets.properties`、起動ログを確認する | 通常は `local-h2` を指定し、PostgreSQL確認時だけコンテナを起動して `local-postgres` を指定する |
+| Spring Boot が起動しない                          | Profile未指定、ローカル実値の不足、または選択したDBへ接続できない | `SPRING_PROFILES_ACTIVE`、`config/application-local-secrets.properties`、起動ログを確認する | PostgreSQL の起動と接続先を確認し、`local-postgres` を指定する |
 
 ### 解析エラーの確認
 
@@ -74,7 +78,7 @@ Spring Boot（local-h2）→ ngrok
 
 LINE Webhook の設定と現在の実装は [`../integrations/line-messaging-api.md`](../integrations/line-messaging-api.md) を参照する。
 
-Profileの使い分け、H2の保存先、PostgreSQLコンテナの状態確認は [`../development/database.md`](../development/database.md) を参照する。
+Profileの使い分け、PostgreSQLコンテナの状態確認は [`../development/database.md`](../development/database.md) を参照する。
 
 ## Google Geocoding API
 

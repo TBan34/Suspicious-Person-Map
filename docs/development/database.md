@@ -2,7 +2,7 @@
 
 ## 目的
 
-ローカル開発、自動テスト、PostgreSQL互換性確認、本番用設定の現状を整理し、起動方法、データの保存場所、Dockerコンテナ、認証情報の管理方法を一つの文書で確認できるようにする。
+ローカル開発、自動テスト、本番用設定の現状を整理し、起動方法、データの保存場所、Dockerコンテナ、認証情報の管理方法を一つの文書で確認できるようにする。
 
 READMEには初回起動に必要な最短手順だけを記載し、データベースに関する詳細は本書を正本とする。設定ファイルのGit管理区分は [`configuration-management.md`](configuration-management.md) を参照する。
 
@@ -14,16 +14,15 @@ READMEには初回起動に必要な最短手順だけを記載し、データ�
 
 | Profile | データベース | 用途 | Docker |
 | --- | --- | --- | --- |
-| `local-h2` | ファイル型H2 | 日常的なLINE送信から画面反映までの確認 | 不要 |
-| `local-postgres` | ローカルPostgreSQL 15 | PostgreSQLとの互換性確認 | 必要 |
+| `local-postgres` | ローカルPostgreSQL 15 | 画面、REST API、LINE Webhook などすべてのローカル動作確認 | 必要 |
 | `test` | インメモリH2 | Mavenによる自動テスト | 不要 |
 | `prod` | Amazon RDS for PostgreSQL | 本番用設定 | ― |
 
-通常は `local-h2` を使用する。Entity、Repository、カラム、制約、SQLなどデータベースに関係する実装を変更した場合と、リリース前の結合確認では `local-postgres` も使用する。H2のPostgreSQL互換モードは完全互換ではないため、PostgreSQL固有の動作はH2だけで保証しない。
+ローカルでアプリケーションを起動するときは、PostgreSQL が接続を受け付けていることを確認してから `local-postgres` を指定する。接続できない場合は、コンテナの起動状況と接続設定を確認する。
 
 ## ローカル共通設定
 
-`local-h2` と `local-postgres` は、Git管理対象外の `backend/config/application-local-secrets.properties` を読み込む。既存環境では旧 `application-dev.properties` の実値をこのファイルへ移行済みである。
+`local-postgres` は、Git管理対象外の `backend/config/application-local-secrets.properties` を読み込む。既存環境では旧 `application-dev.properties` の実値をこのファイルへ移行済みである。
 
 ```properties
 local.google.geocoding-api-key=YOUR_GOOGLE_GEOCODING_API_KEY
@@ -49,31 +48,6 @@ local.postgres.datasource.password=YOUR_DATABASE_PASSWORD
 | LINEチャネルシークレット | `local.line.channel-secret` | `LINE_CHANNEL_SECRET` |
 | LINEチャネルアクセストークン | `local.line.channel-access-token` | `LINE_CHANNEL_ACCESS_TOKEN` |
 | CORS許可元 | `local.cors.allowed-origins` | `APP_CORS_ALLOWED_ORIGINS` |
-
-## local-h2
-
-### 起動
-
-```bash
-cd backend
-SPRING_PROFILES_ACTIVE=local-h2 ./mvnw spring-boot:run
-```
-
-Spring Bootプロセス内でH2が動作するため、Docker DesktopとPostgreSQLコンテナは不要である。LINEからのWebhookを確認する場合は、Spring Boot起動後に別のターミナルでngrokを起動する。
-
-```bash
-ngrok http 8080
-```
-
-### データの保存場所
-
-H2はインメモリではなくファイル型で使用し、次のファイルへデータを保存する。
-
-```text
-backend/.local-data/suspicious-person-map.mv.db
-```
-
-`.local-data/` は `backend/.gitignore` の対象である。バックエンドを再起動してもデータは残る。初期化する場合はバックエンドを停止し、必要なデータがないことを確認してから対象のH2ファイルだけを削除する。
 
 ## local-postgres
 
@@ -136,7 +110,9 @@ bind mount先にデータが残るため、通常のコンテナ停止ではDB�
 
 ## test
 
-自動テストは `test` ProfileとインメモリH2を使用する。テストごとに本番やローカルの認証情報へ依存せず、テスト終了後にDBは破棄される。
+自動テストは開発用 PostgreSQL から隔離したインメモリ H2 を使用する。`test` Profile の `create-drop` はテスト用のテーブルを作成・削除するため、開発用や本番用の DB を指定しない。H2 は Maven の `test` スコープに限定し、配布用 JAR には含めない。
+
+`LocalPostgresProfileTest` は `local-postgres` の接続設定をテスト用のインメモリ H2 に上書きして、Profile の読み込みを確認する。実際の PostgreSQL への接続は[ローカル動作確認](#local-postgres)で検証する。
 
 ```bash
 cd backend
@@ -153,7 +129,6 @@ cd backend
 
 | Profile | `spring.jpa.hibernate.ddl-auto` | 意味 |
 | --- | --- | --- |
-| `local-h2` | `update` | ローカルH2を既存データを残して更新する |
 | `local-postgres` | `update` | ローカルPostgreSQLを既存データを残して更新する |
 | `test` | `create-drop` | テスト開始時に作成し、終了時に破棄する |
 | `prod` | `validate` | Entityと既存スキーマの一致だけを確認する |
@@ -175,12 +150,4 @@ RDSへの適用手順・実行結果は、現時点では本リポジトリに�
 
 ## 検証の目安
 
-| 変更内容 | `local-h2` | `local-postgres` |
-| --- | --- | --- |
-| LINEメッセージ解析、画面反映 | 必須 | 通常は不要 |
-| Geocoding処理 | 必須 | 通常は不要 |
-| Entity、Repository、カラム、制約 | 必須 | 必須 |
-| SQL、インデックス、PostgreSQL固有機能 | 参考 | 必須 |
-| リリース前の結合確認 | 必須 | 必須 |
-
-H2で成功してもPostgreSQLでの動作を完全には保証しない。一方、通常のLINE送信から画面反映までの確認では、Dockerを起動せず `local-h2` を使用してよい。
+LINE メッセージ解析、Geocoding、画面反映、リリース前の結合確認は `local-postgres` で行う。Entity、Repository、カラム、制約、SQL、インデックスを変更した場合も、実際の PostgreSQL 上で検証する。自動テスト用 H2 の PostgreSQL 互換モードには、型や SQL の挙動に違いがある。

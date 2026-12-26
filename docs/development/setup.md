@@ -4,7 +4,7 @@
 
 新しい開発環境で、不審者情報マップのバックエンドとフロントエンドを起動するまでの手順を示す。
 
-通常の動作確認にはファイル型 H2 を使用するため、PostgreSQL と Docker は不要である。PostgreSQL はデータベース互換性を確認するとき、ngrok は LINE Webhook をローカル環境で確認するときだけ使用する。
+画面、REST API、LINE Webhook のローカル動作確認には、Docker で起動した PostgreSQL を使用する。ngrok は LINE Webhook を確認するときだけ使用する。
 
 設定ファイルの Git 管理区分と認証情報の扱いは [`configuration-management.md`](configuration-management.md)、各データベース Profile の詳細は [`database.md`](database.md) を参照する。
 
@@ -17,6 +17,7 @@
 | Java                 | Java 17。バックエンドのビルドと起動に使用する                          |
 | Node.js              | 20.19 以上または 22.12 以上。Vite 7 の要件を満たすバージョンを使用する |
 | npm                  | `frontend/package-lock.json` に基づく依存関係のインストールに使用する  |
+| PostgreSQL 15 と Docker | ローカルの不審者情報を保存し、画面や API で確認する |
 | Google Maps Platform | Maps JavaScript API と Geocoding API を有効化した API キーを用意する   |
 | LINE 公式アカウント  | チャネルシークレットと、返信API用のチャネルアクセストークンを用意する |
 
@@ -26,7 +27,6 @@ Maps JavaScript API と Geocoding API には、用途に合った制限を設定
 
 | 項目                    | 必要になる場合                                                |
 | ----------------------- | ------------------------------------------------------------- |
-| PostgreSQL 15 と Docker | `local-postgres` Profile で PostgreSQL 互換性を確認する場合   |
 | ngrok                   | ローカルのバックエンドを LINE Platform から到達可能にする場合 |
 
 ## 2. ローカル設定を作成する
@@ -58,7 +58,7 @@ local.postgres.datasource.username=YOUR_DATABASE_USER
 local.postgres.datasource.password=YOUR_DATABASE_PASSWORD
 ```
 
-`local-h2` だけを使用する場合、`local.postgres.datasource.*` の3項目は起動に使用されない。`local-postgres` を使用する場合は、実際に作成したデータベースの接続情報と一致させる。
+`local.postgres.datasource.*` の3項目は、ローカル PostgreSQL の接続情報と一致させる。
 
 ローカル Profile はこのファイルを Spring Boot 起動時に読み込む。同じ項目を環境変数で指定した場合は環境変数が優先される。対応する環境変数と Profile ごとの設定は [`database.md`](database.md) を参照する。
 
@@ -88,42 +88,23 @@ npm ci
 
 ## 4. データベースを準備する
 
-### 通常の動作確認: `local-h2`
+Docker を起動し、[ローカル PostgreSQL の起動手順](database.md#local-postgres)に従ってコンテナの状態を確認する。停止中ならコンテナを起動し、`pg_isready` で接続を受け付けていることを確認する。
 
-事前準備は不要である。Spring Boot の起動時にファイル型 H2 が作成され、データは次に保存される。
-
-```text
-backend/.local-data/suspicious-person-map.mv.db
-```
-
-このファイルは Git 管理対象外であり、バックエンドを再起動してもデータが残る。
-
-### PostgreSQL 互換性確認: `local-postgres`
-
-PostgreSQL 15 を起動し、`backend/config/application-local-secrets.properties` の URL、ユーザー名、パスワードと一致するデータベースを作成する。現在のローカル PostgreSQL コンテナの構成、起動・停止方法、検証が必要になる変更の基準は [`database.md`](database.md) を参照する。
-
-このリポジトリには Docker Compose 定義がないため、新しい環境向けの PostgreSQL コンテナ作成方法は現時点で標準化されていない。通常の開発開始時は `local-h2` を使用する。
+このリポジトリには Docker Compose 定義がない。新しい環境では、接続設定に合わせて PostgreSQL 15 のコンテナとデータベースを用意する。
 
 ## 5. バックエンドを起動する
 
-通常は `local-h2` Profile を明示して起動する。
+ローカルの動作確認では `local-postgres` Profile を明示する。
 
 ```bash
 cd backend
-SPRING_PROFILES_ACTIVE=local-h2 ./mvnw spring-boot:run
+SPRING_PROFILES_ACTIVE=local-postgres ./mvnw spring-boot:run
 ```
 
 標準設定では `http://localhost:8080` で起動する。別のターミナルから次の API を呼び出し、JSON の配列が返ることを確認できる。
 
 ```bash
 curl http://localhost:8080/api/reports
-```
-
-Entity、Repository、カラム、制約、SQL などを変更した場合は、PostgreSQL を準備したうえで `local-postgres` Profile でも確認する。
-
-```bash
-cd backend
-SPRING_PROFILES_ACTIVE=local-postgres ./mvnw spring-boot:run
 ```
 
 `prod` Profile は本番RDS向けの設定であり、ローカル開発では使用しない。Liquibase変更履歴と実行設定の現状は [`database.md`](database.md#現在のスキーマ管理) を参照する。
@@ -145,7 +126,7 @@ npm run dev
 
 この手順は、LINE Platform からローカル環境への Webhook と不審者情報の登録を確認する場合だけ実施する。
 
-1. `local-h2` または `local-postgres` Profile でバックエンドを起動する。
+1. `local-postgres` Profile でバックエンドを起動する。
 2. 別のターミナルで ngrok を起動する。
 3. LINE Developers の Webhook URL に ngrok の HTTPS URL と `/line/callback` を設定する。
 

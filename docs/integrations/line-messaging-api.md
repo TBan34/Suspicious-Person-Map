@@ -17,7 +17,7 @@ flowchart LR
     webhookService -->|登録結果| replyService[LineReplyService]
     replyService -->|応答メッセージAPI| line
     service --> geocoding[Google Geocoding API]
-    service --> db[(H2 / PostgreSQL)]
+    service --> db[(PostgreSQL)]
     frontend[React :5173] -->|GET /api/reports| backend
 ```
 
@@ -154,7 +154,7 @@ LINEはWebhookへのHTTP応答が2秒以内に返らない場合を`request_time
 
 | Profile | アクセストークンの設定元 |
 | --- | --- |
-| `local-h2` / `local-postgres` | `LINE_CHANNEL_ACCESS_TOKEN`を優先し、未指定時は既存のGit管理外ファイルの`local.line.channel-access-token`を参照する |
+| `local-postgres` | `LINE_CHANNEL_ACCESS_TOKEN`を優先し、未指定時は既存のGit管理外ファイルの`local.line.channel-access-token`を参照する |
 | `prod` | 環境変数`LINE_CHANNEL_ACCESS_TOKEN`から取得する |
 | `test` | Git管理するテスト専用のダミー値を使用する |
 
@@ -164,27 +164,17 @@ LINEはWebhookへのHTTP応答が2秒以内に返らない場合を`request_time
 
 ## ローカル接続手順
 
-通常のWebhook確認では `local-h2` Profileを使用する。H2はSpring Bootプロセス内で動作するため、PostgreSQLコンテナの起動は不要である。
-
-1. Spring Boot を `local-h2` Profileで `localhost:8080` に起動する。
-2. ngrok で `8080` 番ポートを公開する。
-3. LINE Developers に ngrok の HTTPS URL を設定する。
+1. [ローカル PostgreSQL](../development/database.md#local-postgres) が接続を受け付けていることを確認する。
+2. Spring Boot を `local-postgres` Profile で `localhost:8080` に起動する。
+3. ngrok で `8080` 番ポートを公開する。
+4. LINE Developers に ngrok の HTTPS URL を設定する。
 
 起動前に[セットアップ手順](../development/setup.md#2-ローカル設定を作成する)のチャネルアクセストークンを設定する。正常な文章を送信してDB保存と成功返信を確認し、次に既存仕様で解析を拒否する文章（不存在日を含む文章など）を送信して、固定文言のエラー返信、DB未登録、WebhookへのHTTP 200を確認する。グループ投稿でも返信先は投稿されたトークとなる。実LINE環境での確認は自動テストには含めない。
 
 ```bash
 cd backend
-SPRING_PROFILES_ACTIVE=local-h2 ./mvnw spring-boot:run
-```
-
-Entity、Repository、DB制約などを変更した場合はPostgreSQLコンテナを起動し、同じ経路を `local-postgres` Profileでも確認する。
-
-```bash
-cd backend
 SPRING_PROFILES_ACTIVE=local-postgres ./mvnw spring-boot:run
 ```
-
-データベースとDockerコンテナの詳細は [`../development/database.md`](../development/database.md) を参照する。
 
 別のターミナルで ngrok を起動する。
 
